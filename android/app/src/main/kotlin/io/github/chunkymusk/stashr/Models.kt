@@ -102,4 +102,5 @@ data class Settings(
     // Updates
     val checkUpdates: Boolean = true,
     val lastEngineCheck: Long = 0,
+    val engineVersion: String = "",
 )

@@ -204,6 +204,7 @@ function humanizeError(line) {
     return 'The site is limiting requests from your connection right now. Wait several minutes before trying again, or switch networks.';
   if (/Sign in to confirm you.re not a bot/i.test(msg))
     return 'YouTube wants proof you’re not a bot, which often happens on VPNs and shared networks. Switch VPN server or network, or turn on Settings → Network → Use cookies from browser.';
+  if (/HTTP Error 4(04|10)\b/i.test(msg)) return 'Nothing was found at this link (404). Check that it’s complete.';
   if (/HTTP Error 403|Forbidden/i.test(msg)) return 'The site refused the download after several attempts. Try again later.';
   if (/Requested format is not available/i.test(msg)) return 'That quality isn’t available for this video.';
   if (/Could not copy .*cookie|cookies? database|Failed to decrypt|keyring|DPAPI/i.test(msg)) return 'Couldn’t read cookies from your browser.';

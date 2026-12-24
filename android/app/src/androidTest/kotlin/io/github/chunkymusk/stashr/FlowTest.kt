@@ -181,7 +181,7 @@ class FlowTest {
 
     @Test fun g_errorsAreExplained() {
         launch("$site/missing.mp4")
-        until("an answer") { device.hasObject(By.textContains("404")) || device.hasObject(By.textContains("Couldn’t")) }
+        until("an answer") { device.hasObject(By.textContains("404")) }
         shot("10-error")
     }
 

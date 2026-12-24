@@ -32,6 +32,7 @@ object Errors {
             has(m, "Video unavailable|has been removed|terminated") -> "This video is unavailable or was removed."
             has(m, "HTTP Error 429|Too Many Requests") -> "The site is limiting requests from your connection. Wait several minutes, or switch between Wi-Fi and mobile data."
             has(m, "not a bot") -> "YouTube wants proof you’re not a bot, which often happens on VPNs and shared networks. Turn the VPN off, or switch between Wi-Fi and mobile data."
+            has(m, "HTTP Error 404|HTTP Error 410") -> "Nothing was found at this link (404). Check that it’s complete."
             has(m, "HTTP Error 403|Forbidden") -> "The site refused the download after several attempts. Try again later."
             has(m, "Requested format is not available") -> "That quality isn’t available for this video."
             has(m, "logged-in|login required|logged in|account credentials|requires authentication") -> "This video needs a signed-in account on the site, so it can’t be downloaded anonymously."

@@ -133,7 +133,8 @@ object Downloads {
         }
         val size = file.length()
         val duration = result.duration.takeIf { it > 0 } ?: MediaFiles.durationOf(file)
-        val label = if (job.type == AUDIO) file.extension.uppercase() else if (result.height > 0) "${result.height}p" else ""
+        val height = if (job.type == AUDIO) 0 else result.height.takeIf { it > 0 } ?: MediaFiles.heightOf(file)
+        val label = if (job.type == AUDIO) file.extension.uppercase() else if (height > 0) "${height}p" else ""
         val uri = MediaFiles.publish(ctx, file, job.type, Store.settings.value.saveTo)
         if (Store.jobs.value.none { it.id == job.id }) return MediaFiles.delete(ctx, uri.toString()) // removed while saving
 

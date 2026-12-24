@@ -93,6 +93,7 @@ class CoreTest {
         assertEquals(Kind.RATE_LIMIT, Errors.classify("ERROR: HTTP Error 429: Too Many Requests"))
         assertEquals(Kind.BOT_CHECK, Errors.classify("ERROR: [youtube] a: Sign in to confirm you’re not a bot."))
         assertEquals(Kind.FATAL, Errors.classify("ERROR: Unsupported URL: x"))
+        assertTrue(Errors.explain("ERROR: [generic] Unable to download webpage: HTTP Error 404: Not Found").contains("404"))
         assertTrue(Errors.explain("WARNING: x\nERROR: [youtube] abc: Private video").contains("private"))
     }
 

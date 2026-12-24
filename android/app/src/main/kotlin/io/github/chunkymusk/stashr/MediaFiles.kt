@@ -125,6 +125,16 @@ object MediaFiles {
         true
     }.getOrDefault(false)
 
+    fun heightOf(file: File): Int = runCatching {
+        val r = MediaMetadataRetriever()
+        try {
+            r.setDataSource(file.path)
+            r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toInt() ?: 0
+        } finally {
+            r.release()
+        }
+    }.getOrDefault(0)
+
     fun durationOf(file: File): Double = runCatching {
         val r = MediaMetadataRetriever()
         try {

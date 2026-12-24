@@ -13,6 +13,10 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.DigestInputStream
+import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -45,9 +49,45 @@ object Engine {
             } catch (e: YoutubeDLException) {
                 throw EngineException(Kind.RETRY, "The download engine couldn’t start. Restart Stashr, or free some storage and try again.")
             }
-            version.value = YoutubeDL.version(ctx).orEmpty()
+            version.value = Store.settings.value.engineVersion
         }
         ready = true
+    }
+
+    private const val RELEASES = "https://github.com/yt-dlp/yt-dlp/releases"
+
+    private fun open(url: String, follow: Boolean = true) = (URL(url).openConnection() as HttpURLConnection).apply {
+        connectTimeout = 15_000
+        readTimeout = 30_000
+        instanceFollowRedirects = follow
+        setRequestProperty("User-Agent", "Stashr")
+    }
+
+    private fun <T> HttpURLConnection.use(read: (HttpURLConnection) -> T): T = try { read(this) } finally { disconnect() }
+
+    /**
+     * Replaces yt-dlp with the newest official release, after checking it against the published checksum.
+     * Uses plain download links, because GitHub's API allows few requests from a shared mobile address.
+     */
+    private fun fetchNewest() {
+        val tag = open("$RELEASES/latest", follow = false).use { it.getHeaderField("Location").orEmpty().substringAfter("/tag/", "") }
+        if (!Regex("[0-9.]+").matches(tag)) throw EngineException(Kind.NETWORK, "Couldn’t reach the download engine’s website.")
+        val target = File(ctx.noBackupFilesDir, "${YoutubeDL.baseName}/${YoutubeDL.ytdlpDirName}/${YoutubeDL.ytdlpBin}")
+        if (tag == Store.settings.value.engineVersion && target.exists()) return
+        val sums = open("$RELEASES/download/$tag/SHA2-256SUMS").use { it.inputStream.bufferedReader().readText() }
+        val expected = Regex("^([0-9a-f]{64}) [ *]yt-dlp$", RegexOption.MULTILINE).find(sums)?.groupValues?.get(1)
+            ?: throw EngineException(Kind.RETRY, "The new engine has no checksum, so it was not installed.")
+        val fresh = File(target.path + ".new")
+        val hash = MessageDigest.getInstance("SHA-256")
+        open("$RELEASES/download/$tag/yt-dlp").use { c ->
+            DigestInputStream(c.inputStream, hash).use { input -> fresh.outputStream().use { input.copyTo(it) } }
+        }
+        if (hash.digest().joinToString("") { "%02x".format(it) } != expected) {
+            fresh.delete()
+            throw EngineException(Kind.RETRY, "The new engine failed its integrity check, so it was not installed.")
+        }
+        if (!fresh.renameTo(target)) throw EngineException(Kind.SPACE, "The new engine couldn’t be saved.")
+        Store.settings.update { it.copy(engineVersion = tag) }
     }
 
     /** Fetches the newest yt-dlp. Returns false when a download is using the current one. */
@@ -55,8 +95,8 @@ object Engine {
         prepare()
         return gate.withLock {
             if (busy.get() > 0) return@withLock false
-            withContext(Dispatchers.IO) { YoutubeDL.updateYoutubeDL(ctx, YoutubeDL.UpdateChannel.STABLE) }
-            version.value = YoutubeDL.version(ctx).orEmpty()
+            withContext(Dispatchers.IO) { fetchNewest() }
+            version.value = Store.settings.value.engineVersion
             Store.settings.update { it.copy(lastEngineCheck = System.currentTimeMillis()) }
             true
         }

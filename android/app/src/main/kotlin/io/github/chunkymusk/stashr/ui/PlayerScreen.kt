@@ -50,7 +50,7 @@ fun MiniPlayer(app: AppState, now: Now) {
             Picture(item.thumb, item.type, Modifier.width(72.dp).aspectRatio(16f / 9f).clip(MaterialTheme.shapes.small))
             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                 Text(item.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                Text(item.uploader, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (item.uploader.isNotEmpty()) Text(item.uploader, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             IconButton({ PlayerHub.toggle() }) { Icon(if (now.playing) Ico.Pause else Icons.Filled.PlayArrow, if (now.playing) "Pause" else "Play") }
             if (now.hasNext) IconButton({ PlayerHub.controller.value?.seekToNextMediaItem() }) { Icon(Ico.Next, "Next") }
@@ -199,7 +199,7 @@ private fun Controls(app: AppState, now: Now, item: Item) {
         Row(Modifier.padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(item.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
-                Text(item.uploader, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (item.uploader.isNotEmpty()) Text(item.uploader, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             ItemMenu(item, app)
         }

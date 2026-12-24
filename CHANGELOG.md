@@ -1,5 +1,39 @@
 # Changelog
 
+## 2.0.0
+
+The big one: playlists, a player that keeps going while you browse, far more ways to make Stashr yours, and an Android app.
+
+### New
+- **Playlists.** Make as many as you like, drag to reorder, play all or shuffle, export for other players (.m3u8).
+- **Playlists that fill themselves.** Give one a word, like "caseoh", and matching downloads go in by themselves,
+  however the channel spells its name. What you already have is added right away.
+- **Add to playlist while downloading.** Pick or create a playlist next to the quality. A whole web playlist can become one of yours.
+- **Mini player.** Go back while something plays and it continues in the corner.
+- **Up next.** See and jump around the play queue, with shuffle, repeat and "Play next". Playlists continue by themselves.
+- **Select several items** to add to a playlist, favorite, mark watched or delete together.
+- **Search everything with Ctrl+K:** videos, playlists, pages and settings. Press ? for all shortcuts.
+- **Seven looks**, corner styles, text styles, interface size, icons-only sidebar, start page, skip length, and switches for
+  the labels and rows on the library page. Settings now has sections and a search box.
+- **Update now** on Windows: downloads, checks and installs the new version, then reopens. One-line update commands for Windows and Mac.
+- **Android app** (first version).
+
+### Faster and more exact
+- Downloads start sooner: the lookup you just did is reused instead of asking the site a second time.
+- The quality menu shows the real size of the file you will get ("~" marks estimates), and progress covers the whole file.
+- Audio files are up to 1 MB smaller, because covers are saved as JPG.
+
+### Fixed
+- **MKV downloads failed at the last step** when covers were turned on.
+- **Downloading a second quality of the same video gave you the first file again.** Each quality now gets its own file.
+- **"Your graphics driver couldn't play this video".** On some Windows computers with two graphics chips every video failed.
+  Stashr now finds a setup that works by itself on the first launch.
+- Downloading a video again keeps its star, watched mark and place in playlists.
+
+### Changed
+- The last traces of the old name are gone: the project is now `chunkymusk/stashr` and Windows installs to `Programs\Stashr`.
+  Your library and settings carry over. Old links still work.
+
 ## 1.4.0
 
 A reliability and safety overhaul, based on a full code review. No change to how downloads look or work

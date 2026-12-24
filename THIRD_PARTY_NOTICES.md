@@ -14,7 +14,7 @@ software, each under its own license. This file is a plain-language summary, not
 The FFmpeg program inside Stashr is a separate executable that Stashr starts as its own process, the same
 way a command line would. Stashr does not link FFmpeg into its own code. The FFmpeg build is licensed under
 the GPL (version 3 or later). If you receive Stashr and want the corresponding FFmpeg source code, it is
-available from the links above; open an issue at https://github.com/chunkymusk/fetchly/issues if you need help
+available from the links above; open an issue at https://github.com/chunkymusk/stashr/issues if you need help
 finding the exact version.
 
 Anyone who wants to avoid GPL-licensed components in their own build can remove the `ffmpeg-static`

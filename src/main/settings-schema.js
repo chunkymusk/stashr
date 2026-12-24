@@ -56,6 +56,11 @@ function programPath(v, ctx, key) {
   return { value: r.value };
 }
 
+const wholeNumber = (min, max) => (v) => {
+  const n = parseInt(v, 10);
+  return Number.isFinite(n) ? { value: Math.min(max, Math.max(min, n)) } : { error: `must be a number from ${min} to ${max}` };
+};
+
 const RULES = {
   theme: oneOf('system', 'light', 'dark'),
   accent: text(7, /^#[0-9a-fA-F]{6}$/),
@@ -65,6 +70,18 @@ const RULES = {
   hardwareDecode: bool,
   resumePlayback: bool,
   autoplayNext: bool,
+  palette: oneOf('stashr', 'oled', 'midnight', 'forest', 'rose', 'sand', 'slate'),
+  corners: oneOf('sharp', 'rounded', 'soft'),
+  font: oneOf('system', 'readable', 'serif', 'mono'),
+  uiScale: wholeNumber(80, 140),
+  sidebar: oneOf('full', 'compact'),
+  startPage: oneOf('download', 'library', 'last'),
+  showContinue: bool,
+  showBadges: bool,
+  showDetails: bool,
+  reduceMotion: bool,
+  miniPlayer: bool,
+  skipSeconds: (v) => ([5, 10, 15, 30].includes(Number(v)) ? { value: Number(v) } : { error: 'must be 5, 10, 15 or 30' }),
 
   downloadDir: absoluteFolder,
   mode: oneOf('video', 'audio'),
@@ -77,10 +94,7 @@ const RULES = {
     return Number.isInteger(n) && n >= 0 && n <= 10 ? { value: String(n) } : { error: 'must be a whole number from 0 to 10' };
   },
   filenameTemplate,
-  concurrency: (v) => {
-    const n = parseInt(v, 10);
-    return Number.isFinite(n) ? { value: Math.min(6, Math.max(1, n)) } : { error: 'must be a number from 1 to 6' };
-  },
+  concurrency: wholeNumber(1, 6),
 
   embedThumbnail: bool,
   embedMetadata: bool,
@@ -100,7 +114,7 @@ const RULES = {
   autoUpdateEngine: bool,
   ytdlpPath: (v, ctx) => programPath(v, ctx, 'ytdlpPath'),
   ffmpegPath: (v, ctx) => programPath(v, ctx, 'ffmpegPath'),
-  // lastEngineCheck, windowBounds and brandVersion are managed by the app itself, not by the window.
+  // lastEngineCheck, videoCheck, windowBounds and brandVersion are managed by the app itself, not by the window.
 };
 
 /**

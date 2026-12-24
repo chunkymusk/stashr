@@ -109,6 +109,11 @@
     jobs: new Map(),
     library: [],
     lib: { q: '', filter: 'all', sort: 'newest' },
+    playlists: [],
+    playlistId: null,
+    sel: new Set(),
+    selecting: false,
+    drag: null,
     engine: null,
     engineProgress: null,
     lastClip: '',
@@ -126,7 +131,10 @@
       const b = document.createElement('button');
       b.className = 'toast-action';
       b.textContent = action.label;
-      b.addEventListener('click', () => action.action());
+      b.addEventListener('click', () => {
+        el.remove();
+        action.action();
+      });
       el.appendChild(b);
     }
     $('#toasts').appendChild(el);
@@ -134,6 +142,7 @@
       el.classList.add('out');
       setTimeout(() => el.remove(), 220);
     }, ms);
+    return el;
   }
 
   function openMenu(anchor, items) {
@@ -192,11 +201,25 @@
     const theme = s.theme === 'system' ? (darkQuery.matches ? 'dark' : 'light') : s.theme;
     root.dataset.theme = theme;
     root.dataset.density = s.density;
+    root.dataset.palette = s.palette || 'stashr';
+    root.dataset.corners = s.corners || 'rounded';
+    root.dataset.font = s.font || 'system';
+    root.classList.toggle('calm', !!s.reduceMotion);
+    syncSidebar();
+    $$('.pc-skip b').forEach((b) => (b.textContent = s.skipSeconds || 10));
+    $('#pc-back').title = `Back ${s.skipSeconds || 10} seconds (J)`;
+    $('#pc-fwd').title = `Forward ${s.skipSeconds || 10} seconds (L)`;
     root.style.setProperty('--accent', s.accent);
     root.style.setProperty('--accent-fg', contrastText(s.accent));
+    if (!$('#player').hidden && !isMini()) return; // the player keeps its black title bar
     const cs = getComputedStyle(root);
     api.setTitleBarOverlay({ color: cs.getPropertyValue('--bg').trim(), symbolColor: cs.getPropertyValue('--text-2').trim() }).catch(() => {});
   }
+  /** Icons only: chosen in Settings, or because the window is narrow. */
+  function syncSidebar() {
+    document.documentElement.classList.toggle('side-mini', state.settings?.sidebar === 'compact' || window.innerWidth <= 1000);
+  }
+  window.addEventListener('resize', syncSidebar);
   darkQuery.addEventListener('change', () => state.settings && applyAppearance());
 
   /** Saves settings. The app checks every value; a refused one is explained and the old value kept (returns null). */
@@ -220,7 +243,7 @@
   /* ================================================================
      Navigation
      ================================================================ */
-  const VIEW_TITLES = { download: 'Download', library: 'Library', settings: 'Settings' };
+  const VIEW_TITLES = { download: 'Download', library: 'Library', playlist: 'Playlist', settings: 'Settings' };
   function setView(view) {
     if (!VIEW_TITLES[view]) return;
     state.view = view;
@@ -228,6 +251,11 @@
     $$('.view').forEach((v) => v.classList.toggle('active', v.id === `view-${view}`));
     $('#topbar-title').textContent = VIEW_TITLES[view];
     closeMenu();
+    if (state.selecting && view !== 'library') setSelecting(false);
+    if (view !== 'playlist') store.set('view', view);
+    else $('#view-playlist').scrollTop = 0;
+    renderSidePlaylists();
+    if (view === 'playlist') renderPlaylist();
     if (view === 'library') loadLibrary();
     if (view === 'settings') renderSettings();
     if (view === 'download') checkClipboard();
@@ -274,11 +302,42 @@
     const u = state.update;
     return u
       ? `Stashr ${esc(u.latest)} is available. <a href="#" id="open-release">See what’s new</a>`
-      : 'Stashr checks GitHub for new versions once a day. Mac builds aren’t updated automatically: download the new version and drag it over the old one.';
+      : 'Stashr checks GitHub for new versions once a day. Updating keeps your library, playlists and settings.';
   }
   function announceUpdate(info) {
     state.update = info;
-    toast(`Stashr ${info.latest} is available`, 'info', 12000, { label: 'Download', action: () => api.openExternal(info.url) });
+    toast(`Stashr ${info.latest} is available`, 'info', 12000, { label: 'Update now', action: () => updateNow() });
+    const b = $('#update-now');
+    if (b) b.hidden = false;
+  }
+
+  const MAC_UPDATE = 'curl -fsSL https://raw.githubusercontent.com/chunkymusk/stashr/main/install.sh | bash';
+  let updateToast = null;
+  api.on('app:updateProgress', ({ received, total }) => {
+    if (updateToast) $('span', updateToast).textContent = `Downloading the update… ${total ? `${Math.round((received / total) * 100)}%` : ''}`;
+  });
+  /** Windows installs by itself; elsewhere the user gets the one-line command or the download page. */
+  async function updateNow() {
+    updateToast = toast('Downloading the update…', 'info', 15 * 60000);
+    try {
+      const res = await api.selfUpdate();
+      if (res && res.ok) {
+        $('span', updateToast).textContent = 'Installing. Stashr reopens by itself in a moment.';
+        return;
+      }
+      updateToast.remove();
+      if (state.appInfo?.platform === 'darwin') {
+        const yes = await confirmDialog({ title: 'Update Stashr on your Mac', text: 'Copy the update command, open Terminal, paste it and press Return. It swaps the old version for the new one and keeps your library, playlists and settings.', ok: 'Copy command' });
+        if (yes) {
+          await navigator.clipboard.writeText(MAC_UPDATE);
+          state.lastClip = MAC_UPDATE;
+          toast('Copied. Paste it in Terminal.', 'success', 5000);
+        }
+      } else if (state.update) api.openExternal(state.update.url);
+    } catch (err) {
+      updateToast.remove();
+      toast(cleanErr(err), 'error', 7000);
+    }
   }
   document.addEventListener('click', (e) => {
     const a = e.target.closest && e.target.closest('#open-release');
@@ -346,6 +405,8 @@
         quality,
         container: s.videoContainer,
         audioFormat: s.audioFormat,
+        // Downloading from inside a playlist's page context keeps adding to it
+        playlist: '',
       };
       if (info.type === 'playlist') state.selected = new Set(info.entries.map((_, i) => i));
     } catch (err) {
@@ -391,7 +452,12 @@
               ${AUDIO_FORMATS.map(([v, l]) => `<option value="${v}" ${v === p.audioFormat ? 'selected' : ''}>${l}${sizeText(audioSizes[v])}</option>`).join('')}
             </select></div></div>`
       }
-      <div class="spacer"></div>`;
+      <div class="field"><label>Add to playlist</label><div class="select-wrap"><select data-pick="playlist">
+        <option value="">None</option>
+        ${info.type === 'playlist' ? `<option value="new:web" ${p.playlist === 'new:web' ? 'selected' : ''}>New: ${esc(String(info.title || 'Playlist').slice(0, 40))}</option>` : ''}
+        <option value="new" ${p.playlist === 'new' ? 'selected' : ''}>New playlist…</option>
+        ${state.playlists.map((l) => `<option value="${esc(l.id)}" ${p.playlist === l.id ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}
+      </select></div></div>`;
   }
 
   function renderPreview() {
@@ -422,6 +488,7 @@
     if (info.type === 'video') {
       root.innerHTML = `
         <div class="preview">
+          <button class="icon-btn preview-x" id="preview-close" title="Clear">${icon('x')}</button>
           <div class="preview-main">
             ${thumbHtml(info.thumbnail, { duration: info.duration })}
             <div class="preview-body">
@@ -432,7 +499,6 @@
                 ${info.maxHeight ? `<span class="sep"></span><span>Up to ${info.maxHeight}p</span>` : ''}
               </div>
               <div class="options">${optionsHtml()}
-                <button class="icon-btn" id="preview-close" title="Clear">${icon('x')}</button>
                 <button class="btn btn-primary btn-lg" id="download-btn">${icon('download')}Download</button>
               </div>
             </div>
@@ -443,6 +509,7 @@
       const n = state.selected.size;
       root.innerHTML = `
         <div class="preview">
+          <button class="icon-btn preview-x" id="preview-close" title="Clear">${icon('x')}</button>
           <div class="preview-main">
             ${thumbHtml(info.thumbnail, { fallback: 'listMusic' })}
             <div class="preview-body">
@@ -453,7 +520,6 @@
                 <span>${info.entries.length} items</span>
               </div>
               <div class="options">${optionsHtml()}
-                <button class="icon-btn" id="preview-close" title="Clear">${icon('x')}</button>
                 <button class="btn btn-primary btn-lg" id="download-btn" ${n ? '' : 'disabled'}>${icon('download')}Download ${n}</button>
               </div>
             </div>
@@ -493,6 +559,14 @@
         state.pick[sel.dataset.pick] = sel.value;
         // The sizes shown depend on the container (MP4 uses AAC audio, MKV/WebM use Opus)
         if (sel.dataset.pick === 'container') renderPreview();
+        if (sel.dataset.pick === 'playlist' && sel.value === 'new') {
+          state.pick.playlist = '';
+          newPlaylist({ open: false }).then((p) => {
+            if (!state.info) return;
+            state.pick.playlist = p ? p.id : '';
+            renderPreview();
+          });
+        }
       })
     );
     $('#preview-close', root).addEventListener('click', () => {
@@ -532,7 +606,9 @@
         : info.entries.filter((_, i) => state.selected.has(i));
     if (!items.length) return;
     try {
-      await api.addDownloads(items, state.pick);
+      const { playlist, ...pick } = state.pick;
+      const playlistId = playlist === 'new:web' ? (await api.createPlaylist({ name: info.title })).id : playlist;
+      await api.addDownloads(items, playlistId ? { ...pick, playlistId } : pick);
       toast(items.length > 1 ? `Added ${items.length} items to downloads` : 'Download started', 'success', 2200);
       state.info = null;
       urlInput.value = '';
@@ -571,16 +647,19 @@
   let dragDepth = 0;
   window.addEventListener('dragenter', (e) => {
     e.preventDefault();
+    if (state.drag) return;
     dragDepth++;
     $('#drop-overlay').hidden = false;
   });
   window.addEventListener('dragleave', () => {
+    if (state.drag) return;
     dragDepth = Math.max(0, dragDepth - 1);
     if (!dragDepth) $('#drop-overlay').hidden = true;
   });
   window.addEventListener('dragover', (e) => e.preventDefault());
   window.addEventListener('drop', (e) => {
     e.preventDefault();
+    if (state.drag) return;
     dragDepth = 0;
     $('#drop-overlay').hidden = true;
     const text = (e.dataTransfer.getData('text/uri-list') || e.dataTransfer.getData('text/plain') || '').split(/\r?\n/)[0].trim();
@@ -770,6 +849,8 @@
     }
     $('#badge-library').textContent = state.library.length || '';
     if (state.view === 'library') renderLibrary();
+    renderSidePlaylists();
+    if (state.view === 'playlist') renderPlaylist();
   }
   api.on('library:changed', loadLibrary);
 
@@ -777,7 +858,7 @@
     const { q, filter, sort } = state.lib;
     const needle = q.trim().toLowerCase();
     let items = state.library.filter((i) =>
-      filter === 'all' ? true : filter === 'favorites' ? i.favorite : i.type === filter
+      filter === 'all' ? true : filter === 'favorites' ? i.favorite : filter === 'unwatched' ? !i.watched : i.type === filter
     );
     if (needle) {
       items = items.filter((i) =>
@@ -797,8 +878,8 @@
   }
 
   function resBadge(i) {
-    const h = i.tech?.height || (i.type === 'video' && /^d+$/.test(String(i.quality)) ? Number(i.quality) : 0);
-    if (!h || i.type === 'audio') return '';
+    const h = i.tech?.height || (i.type === 'video' && /^\d+$/.test(String(i.quality)) ? Number(i.quality) : 0);
+    if (!h || i.type === 'audio' || state.settings.showBadges === false) return '';
     const label = h >= 2000 ? '4K' : h >= 1400 ? '1440p' : h >= 1000 ? '1080p' : h >= 700 ? '720p' : '';
     return label ? `<span class="badge-res">${label}</span>` : '';
   }
@@ -806,6 +887,7 @@
 
   function continueRow() {
     const { q, filter } = state.lib;
+    if (state.settings.showContinue === false || state.selecting) return '';
     if (q.trim() || (filter !== 'all' && filter !== 'video')) return '';
     const items = state.library
       .filter((i) => !i.missing && !i.watched && i.position > 5 && i.duration && i.position < i.duration - 10 && (filter === 'all' || i.type === filter))
@@ -827,8 +909,9 @@
   }
 
   function watchOverlay(i) {
-    if (isNew(i)) return '<span class="badge-new">NEW</span>';
-    if (i.watched) return `<span class="badge-watched">${icon('check')}Watched</span>`;
+    const badges = state.settings.showBadges !== false;
+    if (badges && isNew(i)) return '<span class="badge-new">NEW</span>';
+    if (badges && i.watched) return `<span class="badge-watched">${icon('check')}Watched</span>`;
     if (i.position > 5 && i.duration) {
       return `<div class="watch-bar"><div style="width:${Math.min(100, Math.round((i.position / i.duration) * 100))}%"></div></div>`;
     }
@@ -867,6 +950,7 @@
       root.innerHTML = '';
       empty.hidden = false;
       const fav = state.lib.filter === 'favorites';
+      syncSelection();
       $('#library-empty-title').textContent = all.length ? (fav ? 'No favorites yet' : 'No matches') : 'Your library is empty';
       $('#library-empty-text').textContent = all.length
         ? fav ? 'Tap the star on any video to keep it here.' : 'Try a different search or filter.'
@@ -880,8 +964,8 @@
       root.innerHTML = `${continueRow()}<div class="lib-list">${items
         .map(
           (i) => `
-        <div class="row ${i.missing ? 'missing' : ''}" data-id="${esc(i.id)}">
-          <div style="position:relative" data-play>${thumbHtml(i.thumbUrl, thumbOpts(i))}</div>
+        <div class="row ${i.missing ? 'missing' : ''}" data-id="${esc(i.id)}" draggable="true">
+          <div style="position:relative" data-play>${thumbHtml(i.thumbUrl, thumbOpts(i))}<span class="sel-box">${icon('check')}</span></div>
           <div style="min-width:0">
             <div class="row-title" title="${esc(i.title)}">${i.favorite ? `<span class="fav-mark">${icon('star')}</span>` : ''}${esc(i.title)}</div>
             <div class="row-sub">${i.missing ? '<span class="missing-tag">File missing</span> · ' : ''}${esc(
@@ -899,19 +983,20 @@
       root.innerHTML = `${continueRow()}<div class="lib-grid size-${esc(s.cardSize)}">${items
         .map(
           (i) => `
-        <div class="card ${i.missing ? 'missing' : ''}" data-id="${esc(i.id)}">
+        <div class="card ${i.missing ? 'missing' : ''}" data-id="${esc(i.id)}" draggable="true">
           <div style="position:relative">
             ${thumbHtml(i.thumbUrl, { ...thumbOpts(i), duration: i.duration, type: i.type === 'audio' ? 'audio' : '' })}
             ${watchOverlay(i)}
             ${resBadge(i)}
             ${i.missing ? '' : `<button class="play" data-play title="Play"><span>${icon('play')}</span></button>`}
             <button class="fav ${i.favorite ? 'on' : ''}" data-fav title="${i.favorite ? 'Remove from favorites' : 'Add to favorites'}">${icon('star')}</button>
+            <span class="sel-box">${icon('check')}</span>
           </div>
           <div class="card-body">
             <div class="card-text">
               <div class="card-title" title="${esc(i.title)}">${esc(i.title)}</div>
               <div class="card-sub">${
-                i.missing ? '<span class="missing-tag">File missing</span>' : esc([i.uploader || siteName(i.extractor, i.url), fmtBytes(i.size), timeAgo(i.addedAt)].filter(Boolean).join(' · '))
+                s.showDetails === false && !i.missing ? esc(i.uploader || '') : i.missing ? '<span class="missing-tag">File missing</span>' : esc([i.uploader || siteName(i.extractor, i.url), fmtBytes(i.size), timeAgo(i.addedAt)].filter(Boolean).join(' · '))
               }</div>
             </div>
             <button class="icon-btn sm" data-more title="More">${icon('more')}</button>
@@ -920,6 +1005,7 @@
         )
         .join('')}</div>`;
     }
+    syncSelection();
   }
 
   function findItem(el) {
@@ -933,14 +1019,17 @@
     if (player.item && player.item.id === item.id) $('#player-fav').classList.toggle('on', item.favorite);
   }
 
-  function playItem(item) {
+  /** Plays an item; what follows it is the list it was picked from. */
+  function playItem(item, list = state.visible) {
     if (!item || item.missing) return;
-    openPlayer(item);
+    const from = list && list.some((i) => i.id === item.id) ? list : state.library;
+    openPlayer(item, { queue: { ids: from.filter((i) => !i.missing).map((i) => i.id), label: 'Library' } });
   }
 
   $('#library-items').addEventListener('click', (e) => {
     const item = findItem(e.target);
     if (!item) return;
+    if ((state.selecting || e.ctrlKey || e.metaKey) && !e.target.closest('.cw')) return toggleSelected(item.id);
     if (e.target.closest('[data-fav]')) return toggleFavorite(item);
     if (e.target.closest('[data-play]')) return playItem(item);
     const more = e.target.closest('[data-more]');
@@ -948,24 +1037,25 @@
   });
   $('#library-items').addEventListener('dblclick', (e) => {
     const item = findItem(e.target);
-    if (item && !e.target.closest('button')) playItem(item);
+    if (item && !state.selecting && !e.target.closest('button')) playItem(item);
   });
   $('#library-items').addEventListener('contextmenu', (e) => {
     const item = findItem(e.target);
     if (!item) return;
     e.preventDefault();
-    const anchor = { getBoundingClientRect: () => ({ left: e.clientX, right: e.clientX + 210, top: e.clientY, bottom: e.clientY }) };
-    libraryMenu(anchor, item);
+    libraryMenu(pointAnchor(e), item);
   });
 
   function libraryMenu(anchor, item) {
     const items = [];
     if (!item.missing) {
-      items.push({ label: 'Play', icon: 'play', action: () => openPlayer(item) });
+      items.push({ label: 'Play', icon: 'play', action: () => playItem(item) });
+      if (player.item && player.item.id !== item.id) items.push({ label: 'Play next', icon: 'skipForward', action: () => playNext(item) });
       items.push({ label: 'Details', icon: 'info', action: () => openPlayer(item, { details: true }) });
       items.push({ label: 'Show in folder', icon: 'folder', action: () => api.revealItem(item.id) });
       items.push('-');
     }
+    items.push({ label: 'Add to playlist…', icon: 'listPlus', action: () => addToMenu(anchor, [item.id]) });
     items.push({ label: item.favorite ? 'Remove from favorites' : 'Add to favorites', icon: 'star', action: () => toggleFavorite(item) });
     items.push({
       label: item.watched ? 'Mark as unwatched' : 'Mark as watched',
@@ -1078,6 +1168,651 @@
     $('.lbl', scanBtn).textContent = `Scanning ${done + 1}/${total}…`;
   });
 
+  /* ================================================================
+     Playlists
+     ================================================================ */
+  const PL_COLORS = ['#10b981', '#6366f1', '#0ea5e9', '#f59e0b', '#ef4444', '#ec4899', '#a855f7', '#84cc16'];
+  const plColor = (p) => p.color || PL_COLORS[[...p.id].reduce((a, c) => a + c.charCodeAt(0), 0) % PL_COLORS.length];
+  const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+  const byId = (id) => state.library.find((i) => i.id === id);
+  const getPlaylist = (id) => state.playlists.find((p) => p.id === id);
+  const playlistItems = (p) => p.itemIds.map(byId).filter(Boolean);
+  function fmtLong(sec) {
+    const m = Math.round((sec || 0) / 60);
+    return m < 60 ? `${Math.max(m, sec ? 1 : 0)} min` : `${Math.floor(m / 60)} h ${m % 60} min`;
+  }
+
+  async function loadPlaylists() {
+    try {
+      state.playlists = await api.listPlaylists();
+    } catch (err) {
+      state.playlists = [];
+      toast(cleanErr(err), 'error');
+    }
+    renderSidePlaylists();
+    if (state.view === 'playlist') {
+      if (getPlaylist(state.playlistId)) renderPlaylist();
+      else setView('library');
+    }
+  }
+  api.on('playlists:changed', (info) => {
+    loadPlaylists();
+    if (info && info.joined && info.joined.length) toast(`Added to ${info.joined.map((n) => `“${n}”`).join(', ')}`, 'success', 2600);
+  });
+
+  function coverHtml(p, cls = '') {
+    const thumbs = playlistItems(p).map((i) => i.thumbUrl).filter(Boolean).slice(0, 4);
+    const n = thumbs.length >= 4 ? 4 : Math.min(thumbs.length, 1);
+    return `<div class="cover-mosaic n${n} ${cls}" style="--c:${esc(plColor(p))}">${
+      n ? thumbs.slice(0, n).map((t) => `<img src="${esc(t)}" alt="" loading="lazy" draggable="false" referrerpolicy="no-referrer">`).join('') : icon('listMusic')
+    }</div>`;
+  }
+
+  function renderSidePlaylists() {
+    const root = $('#side-playlists');
+    root.innerHTML = state.playlists.length
+      ? state.playlists
+          .map(
+            (p) => `<button class="side-item ${state.view === 'playlist' && state.playlistId === p.id ? 'active' : ''}" data-pl="${esc(p.id)}" title="${esc(p.name)}">
+              ${coverHtml(p, 'xs')}<span class="side-name">${esc(p.name)}</span>${p.rule && p.rule.enabled ? `<span class="side-auto" title="Adds matching downloads by itself">${icon('sparkles')}</span>` : ''}<span class="nav-count">${p.itemIds.length || ''}</span></button>`
+          )
+          .join('')
+      : `<button class="side-empty" data-new>${icon('plus')}<span>Create your first playlist</span></button>`;
+  }
+  $('#pl-new').addEventListener('click', () => newPlaylist());
+  $('#side-playlists').addEventListener('click', (e) => {
+    if (e.target.closest('[data-new]')) return newPlaylist();
+    const b = e.target.closest('[data-pl]');
+    if (b) openPlaylist(b.dataset.pl);
+  });
+  $('#side-playlists').addEventListener('contextmenu', (e) => {
+    const b = e.target.closest('[data-pl]');
+    if (!b) return;
+    e.preventDefault();
+    playlistMenu(pointAnchor(e), getPlaylist(b.dataset.pl));
+  });
+  const pointAnchor = (e) => ({ getBoundingClientRect: () => ({ left: e.clientX, right: e.clientX + 210, top: e.clientY, bottom: e.clientY }) });
+
+  function openPlaylist(id) {
+    state.playlistId = id;
+    setView('playlist');
+  }
+
+  /* ---- create / edit ---- */
+  const squash = (t) => String(t || '').normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+  function ruleMatches(rule) {
+    const words = rule.words.map(squash).filter(Boolean);
+    if (!words.length) return [];
+    return state.library.filter((i) => {
+      if (rule.type !== 'any' && i.type !== rule.type) return false;
+      const ch = squash(`${i.uploader || ''} ${i.meta?.channel || ''}`);
+      const ti = squash(i.title);
+      return words.some((w) => (rule.where !== 'title' && ch.includes(w)) || (rule.where !== 'channel' && ti.includes(w)));
+    });
+  }
+
+  /** Name, description, color and the auto-add rule. Resolves to the values, or null when canceled. */
+  function playlistDialog(p = null, preset = {}) {
+    return new Promise((resolve) => {
+      const v = p || { name: preset.name || '', description: '', color: '', rule: { enabled: false, words: [], where: 'any', type: 'any' } };
+      let color = v.color || (p ? plColor(p) : PL_COLORS[state.playlists.length % PL_COLORS.length]);
+      const opt = (val, label, cur) => `<option value="${val}" ${val === cur ? 'selected' : ''}>${label}</option>`;
+      const wrap = document.createElement('div');
+      wrap.className = 'dialog-backdrop';
+      wrap.innerHTML = `<form class="dialog pl-dialog" role="dialog" aria-modal="true">
+        <h3>${p ? 'Edit playlist' : 'New playlist'}</h3>
+        <label class="dlg-field"><span>Name</span><input class="input" name="name" maxlength="80" value="${esc(v.name)}" placeholder="CaseOh vids" spellcheck="false"></label>
+        <label class="dlg-field"><span>Description</span><input class="input" name="description" maxlength="300" value="${esc(v.description)}" placeholder="Optional" spellcheck="false"></label>
+        <div class="dlg-field"><span>Color</span><div class="swatches">${PL_COLORS.map((c) => `<button type="button" class="swatch ${c === color ? 'active' : ''}" style="--c:${c}" data-c="${c}" title="${c}"></button>`).join('')}</div></div>
+        <div class="dlg-auto">
+          <div class="setting-text"><div class="setting-label">${icon('sparkles')}Fill it automatically</div><div class="setting-desc">New downloads that match go straight into this playlist.</div></div>
+          <label class="switch"><input type="checkbox" name="auto" ${v.rule.enabled ? 'checked' : ''}><span></span></label>
+        </div>
+        <div class="dlg-rule" ${v.rule.enabled ? '' : 'hidden'}>
+          <label class="dlg-field"><span>Words to look for</span><input class="input" name="words" value="${esc(v.rule.words.join(', '))}" placeholder="caseoh" spellcheck="false"></label>
+          <div class="dlg-two">
+            <label class="dlg-field"><span>Look in</span><div class="select-wrap"><select name="where">${opt('any', 'Channel or title', v.rule.where)}${opt('channel', 'Channel only', v.rule.where)}${opt('title', 'Title only', v.rule.where)}</select></div></label>
+            <label class="dlg-field"><span>Add</span><div class="select-wrap"><select name="type">${opt('any', 'Video and audio', v.rule.type)}${opt('video', 'Video only', v.rule.type)}${opt('audio', 'Audio only', v.rule.type)}</select></div></label>
+          </div>
+          <p class="dlg-match"></p>
+        </div>
+        <div class="dialog-actions"><button type="button" class="btn btn-ghost" data-cancel>Cancel</button><button type="submit" class="btn btn-primary">${p ? 'Save' : 'Create'}</button></div>
+      </form>`;
+      document.body.appendChild(wrap);
+      const f = $('form', wrap);
+      const el = f.elements;
+      const values = () => ({
+        name: el.name.value.trim(),
+        description: el.description.value.trim(),
+        color,
+        rule: { enabled: el.auto.checked, words: el.words.value.split(',').map((w) => w.trim()).filter(Boolean), where: el.where.value, type: el.type.value },
+      });
+      const sync = () => {
+        $('.dlg-rule', wrap).hidden = !el.auto.checked;
+        const rule = values().rule;
+        const n = ruleMatches(rule).length;
+        $('.dlg-match', wrap).textContent = !rule.words.length ? 'Separate words with commas. Any one of them is enough.' : n ? `${plural(n, 'item')} already in your library ${n === 1 ? 'matches and gets' : 'match and get'} added now.` : 'Nothing in your library matches yet. New downloads will.';
+      };
+      el.auto.addEventListener('change', () => {
+        // "CaseOh vids" → "CaseOh": a sensible first guess the user can change
+        if (el.auto.checked && !el.words.value.trim()) el.words.value = el.name.value.replace(/\b(vids?|videos?|playlist|songs?|music|clips?|mix|stuff|favorites?)\b/gi, '').trim();
+        sync();
+      });
+      f.addEventListener('input', sync);
+      sync();
+      $('.swatches', wrap).addEventListener('click', (e) => {
+        const b = e.target.closest('[data-c]');
+        if (!b) return;
+        color = b.dataset.c;
+        $$('.swatch', wrap).forEach((s) => s.classList.toggle('active', s === b));
+      });
+      const done = (r) => {
+        wrap.remove();
+        document.removeEventListener('keydown', onKey, true);
+        resolve(r);
+      };
+      const onKey = (e) => {
+        if (e.key !== 'Escape') return;
+        e.stopPropagation();
+        done(null);
+      };
+      document.addEventListener('keydown', onKey, true);
+      wrap.addEventListener('mousedown', (e) => e.target === wrap && done(null));
+      $('[data-cancel]', wrap).addEventListener('click', () => done(null));
+      f.addEventListener('submit', (e) => {
+        e.preventDefault();
+        if (!el.name.value.trim()) return el.name.focus();
+        done(values());
+      });
+      setTimeout(() => el.name.focus(), 0);
+    });
+  }
+
+  /** Asks for a new playlist and creates it (optionally with items). Resolves to the playlist or null. */
+  async function newPlaylist({ itemIds = [], name = '', open = true } = {}) {
+    const data = await playlistDialog(null, { name });
+    if (!data) return null;
+    try {
+      const p = await api.createPlaylist({ ...data, itemIds });
+      await loadPlaylists();
+      toast(itemIds.length ? `Created “${p.name}” with ${plural(itemIds.length, 'item')}` : `Created “${p.name}”`, 'success', 2200);
+      if (open) openPlaylist(p.id);
+      return p;
+    } catch (err) {
+      toast(cleanErr(err), 'error');
+      return null;
+    }
+  }
+
+  async function editPlaylist(p) {
+    const data = await playlistDialog(p);
+    if (!data) return;
+    try {
+      await api.updatePlaylist(p.id, data);
+      await loadPlaylists();
+    } catch (err) {
+      toast(cleanErr(err), 'error');
+    }
+  }
+
+  async function addTo(p, ids) {
+    const added = await api.addToPlaylist(p.id, ids);
+    toast(added ? `Added ${ids.length > 1 ? plural(added, 'item') : ''} to “${p.name}”`.replace('  ', ' ') : `Already in “${p.name}”`, added ? 'success' : 'info', 2200);
+  }
+
+  /** The "Add to playlist" menu for one or more items. */
+  function addToMenu(anchor, ids) {
+    openMenu(anchor, [
+      { label: 'New playlist…', icon: 'plus', action: () => newPlaylist({ itemIds: ids, open: false }) },
+      ...(state.playlists.length ? ['-'] : []),
+      ...state.playlists.map((p) => {
+        const has = ids.every((id) => p.itemIds.includes(id));
+        return { label: p.name, icon: has ? 'check' : 'listMusic', action: () => (has ? api.removeFromPlaylist(p.id, ids).then(() => toast(`Removed from “${p.name}”`, 'info', 2000)) : addTo(p, ids)) };
+      }),
+    ]);
+  }
+
+  function playlistMenu(anchor, p) {
+    if (!p) return;
+    const items = playlistItems(p).filter((i) => !i.missing);
+    openMenu(anchor, [
+      ...(items.length
+        ? [
+            { label: 'Play all', icon: 'play', action: () => playPlaylist(p) },
+            { label: 'Shuffle', icon: 'shuffle', action: () => playPlaylist(p, { shuffle: true }) },
+            '-',
+          ]
+        : []),
+      { label: 'Edit…', icon: 'edit', action: () => editPlaylist(p) },
+      {
+        label: 'Export for other players',
+        icon: 'external',
+        action: async () => {
+          try {
+            const n = await api.exportPlaylist(p.id);
+            if (n != null) toast(`Exported ${plural(n, 'item')}`, 'success');
+          } catch (err) {
+            toast(cleanErr(err), 'error');
+          }
+        },
+      },
+      '-',
+      {
+        label: 'Delete playlist',
+        icon: 'trash',
+        danger: true,
+        action: async () => {
+          const ok = await confirmDialog({ title: `Delete “${p.name}”?`, text: 'Only the playlist goes away. The videos and music in it stay in your library.', ok: 'Delete', danger: true });
+          if (!ok) return;
+          await api.removePlaylist(p.id);
+          toast(`Deleted “${p.name}”`, 'info', 2200);
+        },
+      },
+    ]);
+  }
+
+  function playPlaylist(p, { shuffle = null, startId = null } = {}) {
+    const items = playlistItems(p).filter((i) => !i.missing);
+    if (!items.length) return;
+    if (shuffle != null) setShuffle(shuffle, false);
+    const first = (startId && items.find((i) => i.id === startId)) || (queueOpts.shuffle ? items[Math.floor(Math.random() * items.length)] : items[0]);
+    openPlayer(first, { queue: { ids: items.map((i) => i.id), label: p.name, playlistId: p.id } });
+  }
+
+  /* ---- playlist page ---- */
+  function renderPlaylist() {
+    const p = getPlaylist(state.playlistId);
+    const root = $('#playlist-root');
+    if (!p) return (root.innerHTML = '');
+    const items = playlistItems(p);
+    const secs = items.reduce((s, i) => s + (i.duration || 0), 0);
+    const size = items.reduce((s, i) => s + (i.missing ? 0 : i.size || 0), 0);
+    const playable = items.some((i) => !i.missing);
+    const auto = p.rule && p.rule.enabled;
+    root.innerHTML = `
+      <header class="pl-hero" style="--c:${esc(plColor(p))}">
+        ${coverHtml(p)}
+        <div class="pl-info">
+          <div class="pl-kind">Playlist${auto ? `<span class="pl-auto">${icon('sparkles')}Adds “${esc(p.rule.words.join('”, “'))}” by itself</span>` : ''}</div>
+          <h1>${esc(p.name)}</h1>
+          ${p.description ? `<p class="pl-desc">${esc(p.description)}</p>` : ''}
+          <p class="muted">${[plural(items.length, 'item'), secs ? fmtLong(secs) : '', fmtBytes(size)].filter(Boolean).join(' · ')}</p>
+          <div class="pl-actions">
+            <button class="btn btn-primary" data-pa="play" ${playable ? '' : 'disabled'}>${icon('play')}Play all</button>
+            <button class="btn btn-outline" data-pa="shuffle" ${playable ? '' : 'disabled'}>${icon('shuffle')}Shuffle</button>
+            <button class="btn btn-ghost" data-pa="edit">${icon('edit')}Edit</button>
+            <button class="icon-btn" data-pa="more" title="More">${icon('more')}</button>
+          </div>
+        </div>
+      </header>
+      ${
+        items.length
+          ? `<div class="pl-rows">${items
+              .map(
+                (i, n) => `<div class="pl-row ${i.missing ? 'missing' : ''} ${player.item?.id === i.id ? 'now' : ''}" data-id="${esc(i.id)}" draggable="true">
+                  <span class="pl-n"><b>${n + 1}</b><button class="pl-go" data-play title="Play">${icon('play')}</button></span>
+                  ${thumbHtml(i.thumbUrl, { fallback: i.type === 'audio' ? 'music' : 'film' })}
+                  <div class="pl-t"><div class="row-title" title="${esc(i.title)}">${esc(i.title)}</div><div class="row-sub">${i.missing ? '<span class="missing-tag">File missing</span>' : esc([i.uploader || siteName(i.extractor, i.url), i.watched ? 'Watched' : ''].filter(Boolean).join(' · '))}</div></div>
+                  <span class="pl-dur">${fmtDuration(i.duration)}</span>
+                  <button class="icon-btn" data-drop title="Remove from this playlist">${icon('x')}</button>
+                  <button class="icon-btn" data-more title="More">${icon('more')}</button>
+                </div>`
+              )
+              .join('')}</div><p class="muted pl-hint">Drag rows to change the order.</p>`
+          : `<div class="empty"><div class="empty-icon">${icon('listMusic')}</div><p class="empty-title">Nothing here yet</p>
+              <p class="muted">${auto ? 'Matching downloads show up here by themselves.' : 'Drag videos from your library onto this playlist, or use “Add to playlist”.'}</p>
+              <button class="btn btn-soft" data-pa="library">Go to library</button></div>`
+      }`;
+  }
+
+  $('#playlist-root').addEventListener('click', async (e) => {
+    const p = getPlaylist(state.playlistId);
+    if (!p) return;
+    const act = e.target.closest('[data-pa]');
+    if (act) {
+      const a = act.dataset.pa;
+      if (a === 'play') playPlaylist(p, { shuffle: false });
+      else if (a === 'shuffle') playPlaylist(p, { shuffle: true });
+      else if (a === 'edit') editPlaylist(p);
+      else if (a === 'more') playlistMenu(act, p);
+      else if (a === 'library') setView('library');
+      return;
+    }
+    const item = findItem(e.target);
+    if (!item) return;
+    if (e.target.closest('[data-play]')) return playPlaylist(p, { startId: item.id });
+    if (e.target.closest('[data-drop]')) {
+      const order = [...p.itemIds];
+      await api.removeFromPlaylist(p.id, [item.id]);
+      toast('Removed from playlist', 'info', 5000, {
+        label: 'Undo',
+        action: async () => {
+          await api.addToPlaylist(p.id, [item.id]);
+          await api.reorderPlaylist(p.id, order);
+        },
+      });
+      return;
+    }
+    const more = e.target.closest('[data-more]');
+    if (more) libraryMenu(more, item);
+  });
+  $('#playlist-root').addEventListener('dblclick', (e) => {
+    const item = findItem(e.target);
+    const p = getPlaylist(state.playlistId);
+    if (item && p && !e.target.closest('button')) playPlaylist(p, { startId: item.id });
+  });
+  $('#playlist-root').addEventListener('contextmenu', (e) => {
+    const item = findItem(e.target);
+    if (!item) return;
+    e.preventDefault();
+    libraryMenu(pointAnchor(e), item);
+  });
+
+  /* ---- drag library items onto playlists, and rows into a new order ---- */
+  document.addEventListener('dragstart', (e) => {
+    const host = e.target.closest?.('.card[data-id], .row[data-id], .pl-row[data-id]');
+    if (!host) return;
+    const id = host.dataset.id;
+    state.drag = { ids: state.sel.has(id) ? [...state.sel] : [id], row: host.classList.contains('pl-row') ? host : null };
+    e.dataTransfer.effectAllowed = 'copyMove';
+    e.dataTransfer.setData('text/x-stashr', id);
+    document.body.classList.add('dragging-item');
+    host.classList.add('drag-src');
+  });
+  document.addEventListener('dragend', () => {
+    state.drag = null;
+    document.body.classList.remove('dragging-item');
+    $$('.drag-src, .drop-on, .drop-before, .drop-after').forEach((x) => x.classList.remove('drag-src', 'drop-on', 'drop-before', 'drop-after'));
+  });
+  document.addEventListener('dragover', (e) => {
+    if (!state.drag) return;
+    e.preventDefault();
+    $$('.drop-on, .drop-before, .drop-after').forEach((x) => x.classList.remove('drop-on', 'drop-before', 'drop-after'));
+    const side = e.target.closest?.('[data-pl]');
+    if (side) return side.classList.add('drop-on');
+    const row = state.drag.row && e.target.closest?.('.pl-row');
+    if (row && row !== state.drag.row) {
+      const r = row.getBoundingClientRect();
+      row.classList.add(e.clientY < r.top + r.height / 2 ? 'drop-before' : 'drop-after');
+    }
+  });
+  document.addEventListener('drop', async (e) => {
+    const drag = state.drag;
+    if (!drag) return;
+    e.preventDefault();
+    const side = e.target.closest?.('[data-pl]');
+    if (side) {
+      const p = getPlaylist(side.dataset.pl);
+      if (p) addTo(p, drag.ids);
+      return;
+    }
+    const row = drag.row && e.target.closest?.('.pl-row');
+    const p = row && getPlaylist(state.playlistId);
+    if (!p || row === drag.row) return;
+    const r = row.getBoundingClientRect();
+    const order = p.itemIds.filter((i) => i !== drag.ids[0]);
+    order.splice(order.indexOf(row.dataset.id) + (e.clientY < r.top + r.height / 2 ? 0 : 1), 0, drag.ids[0]);
+    p.itemIds = order;
+    renderPlaylist();
+    await api.reorderPlaylist(p.id, order);
+  });
+
+  /* ================================================================
+     Selecting several items
+     ================================================================ */
+  function setSelecting(on) {
+    state.selecting = on;
+    if (!on) state.sel.clear();
+    renderLibrary();
+  }
+  function toggleSelected(id) {
+    if (state.sel.has(id)) state.sel.delete(id);
+    else state.sel.add(id);
+    if (!state.selecting) return setSelecting(true);
+    syncSelection();
+  }
+  function syncSelection() {
+    for (const id of [...state.sel]) if (!byId(id)) state.sel.delete(id);
+    $('#view-library').classList.toggle('selecting', state.selecting);
+    $$('#library-items .card, #library-items .row').forEach((el) => el.classList.toggle('sel', state.sel.has(el.dataset.id)));
+    $('#lib-select').classList.toggle('on', state.selecting);
+    const n = state.sel.size;
+    $('#sel-bar').hidden = !state.selecting;
+    $('#sel-count').textContent = n ? `${n} selected` : 'Select items';
+    $$('#sel-bar [data-need]').forEach((b) => (b.disabled = !n));
+  }
+  $('#lib-select').addEventListener('click', () => setSelecting(!state.selecting));
+  $('#sel-bar').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-sel]');
+    if (!b) return;
+    const ids = (state.visible || []).filter((i) => state.sel.has(i.id)).map((i) => i.id);
+    try {
+      switch (b.dataset.sel) {
+        case 'all':
+          state.sel = new Set((state.visible || []).map((i) => i.id));
+          return syncSelection();
+        case 'playlist':
+          return addToMenu(b, ids);
+        case 'favorite': {
+          const on = !ids.every((id) => byId(id)?.favorite);
+          for (const id of ids) await api.updateItem(id, { favorite: on });
+          toast(on ? `Added ${plural(ids.length, 'item')} to favorites` : 'Removed from favorites', 'success', 2000);
+          break;
+        }
+        case 'watched': {
+          const on = !ids.every((id) => byId(id)?.watched);
+          for (const id of ids) await api.updateItem(id, { watched: on, position: 0 });
+          toast(on ? 'Marked as watched' : 'Marked as unwatched', 'success', 2000);
+          break;
+        }
+        case 'remove':
+          await api.removeItem(ids);
+          toast(`Removed ${plural(ids.length, 'item')} from the library (files kept)`, 'info', 2600);
+          break;
+        case 'trash': {
+          const ok = await confirmDialog({ title: `Move ${plural(ids.length, 'file')} to the trash?`, text: 'They leave your library and playlists. You can still restore them from the trash.', ok: 'Move to trash', danger: true });
+          if (!ok) return;
+          await api.trashItem(ids);
+          toast(`Moved ${plural(ids.length, 'file')} to the trash`, 'success', 2400);
+          break;
+        }
+        default:
+          break;
+      }
+      setSelecting(false);
+    } catch (err) {
+      toast(cleanErr(err), 'error');
+    }
+  });
+
+  /* ================================================================
+     Play queue: what comes before and after, shuffle and repeat
+     ================================================================ */
+  const queueOpts = { shuffle: false, repeat: 'off' }; // restored in init()
+  const shuffled = (list) => {
+    const a = [...list];
+    for (let i = a.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [a[i], a[j]] = [a[j], a[i]];
+    }
+    return a;
+  };
+  function setQueue(q, currentId) {
+    const base = q.ids.includes(currentId) ? q.ids : [currentId, ...q.ids];
+    player.queue = { ...q, base, ids: queueOpts.shuffle ? [currentId, ...shuffled(base.filter((i) => i !== currentId))] : [...base] };
+  }
+  function setShuffle(on, announce = true) {
+    queueOpts.shuffle = on;
+    store.set('shuffle', on ? '1' : '0');
+    const q = player.queue;
+    if (q && player.item) {
+      const cur = player.item.id;
+      q.ids = on ? [cur, ...shuffled(q.base.filter((i) => i !== cur))] : [...q.base];
+    }
+    if (announce && player.item) osd(on ? 'Shuffle on' : 'Shuffle off');
+    syncQueue();
+  }
+  function cycleRepeat() {
+    queueOpts.repeat = { off: 'all', all: 'one', one: 'off' }[queueOpts.repeat];
+    store.set('repeat', queueOpts.repeat);
+    osd({ off: 'Repeat off', all: 'Repeat all', one: 'Repeat this one' }[queueOpts.repeat]);
+    syncQueue();
+  }
+  const queueItems = () => (player.queue ? player.queue.ids.map(byId).filter((i) => i && !i.missing) : []);
+  function neighbor(dir) {
+    if (!player.item) return null;
+    const list = queueItems();
+    const idx = list.findIndex((i) => i.id === player.item.id);
+    if (idx < 0) return null;
+    const next = list[idx + dir];
+    if (next) return next;
+    return queueOpts.repeat === 'all' && list.length > 1 ? list[(idx + dir + list.length) % list.length] : null;
+  }
+  function playNext(item) {
+    const q = player.queue;
+    if (!q || !player.item || item.id === player.item.id) return;
+    for (const key of ['ids', 'base']) {
+      q[key] = q[key].filter((i) => i !== item.id);
+      q[key].splice(q[key].indexOf(player.item.id) + 1, 0, item.id);
+    }
+    syncQueue();
+    toast('Playing next', 'success', 1600);
+  }
+  function syncQueue() {
+    $('#pc-shuffle').classList.toggle('on', queueOpts.shuffle);
+    const rep = $('#pc-repeat');
+    rep.classList.toggle('on', queueOpts.repeat !== 'off');
+    rep.classList.toggle('one', queueOpts.repeat === 'one');
+    rep.title = { off: 'Repeat: off (R)', all: 'Repeat: everything (R)', one: 'Repeat: this one (R)' }[queueOpts.repeat];
+    $('#player-prev').disabled = !neighbor(-1);
+    $('#player-next').disabled = !neighbor(1);
+    $('#pm-next').disabled = !neighbor(1);
+    if (player.tab === 'queue' && !$('#player-info').hidden) renderQueuePanel();
+  }
+  function renderQueuePanel() {
+    const list = queueItems();
+    const cur = list.findIndex((i) => i.id === player.item?.id);
+    $('#pi-body').innerHTML = `<div class="q-from">Playing from <b>${esc(player.queue?.label || 'Library')}</b> · ${cur + 1} of ${list.length}</div>
+      <div class="q-list">${list
+        .map(
+          (i, n) => `<button class="q-item ${n === cur ? 'now' : n < cur ? 'past' : ''}" data-q="${esc(i.id)}"><span class="q-thumb">${icon(i.type === 'audio' ? 'music' : 'film')}${i.thumbUrl ? `<img src="${esc(i.thumbUrl)}" alt="" loading="lazy">` : ''}</span>
+          <span class="q-text"><b>${esc(i.title)}</b><em>${esc([i.uploader, fmtDuration(i.duration)].filter(Boolean).join(' · '))}</em></span></button>`
+        )
+        .join('')}</div>`;
+    $('.q-item.now', $('#pi-body'))?.scrollIntoView({ block: 'center' });
+  }
+
+  /* ================================================================
+     Command palette (Ctrl+K) and shortcut list
+     ================================================================ */
+  const pal = { open: false, items: [], at: 0 };
+  function paletteItems(q) {
+    const go = (view) => () => {
+      leavePlayer();
+      setView(view);
+    };
+    const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+    const hit = (...t) => {
+      const s = t.join(' ').toLowerCase();
+      return words.every((w) => s.includes(w));
+    };
+    const out = [];
+    if (isUrl(q)) out.push({ icon: 'download', label: 'Download this link', sub: q, run: () => (go('download')(), (urlInput.value = q), fetchInfo(q)) });
+    const actions = [
+      ['download', 'Go to Download', 'Ctrl+1', go('download')],
+      ['library', 'Go to Library', 'Ctrl+2', go('library')],
+      ['settings', 'Go to Settings', 'Ctrl+3', go('settings')],
+      ['plus', 'New playlist', 'Ctrl+N', () => newPlaylist()],
+      ['folder', 'Open download folder', '', () => api.openFolder()],
+      ['refresh', 'Scan folder for new files', '', () => (go('library')(), scanBtn.click())],
+      [state.settings.theme === 'light' ? 'moon' : 'sun', 'Switch between light and dark', '', () => saveSetting({ theme: document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark' })],
+      ['info', 'Keyboard shortcuts', '?', showShortcuts],
+    ].filter((a) => hit(a[1]));
+    out.push(...actions.map(([ic, label, sub, run]) => ({ icon: ic, label, sub, run })));
+    out.push(...state.playlists.filter((p) => hit(p.name, 'playlist')).slice(0, 8).map((p) => ({ icon: 'listMusic', label: p.name, sub: plural(p.itemIds.length, 'item'), run: () => (leavePlayer(), openPlaylist(p.id)) })));
+    if (words.length) {
+      out.push(...state.library.filter((i) => !i.missing && hit(i.title, i.uploader)).slice(0, 12).map((i) => ({ icon: i.type === 'audio' ? 'music' : 'film', label: i.title, sub: i.uploader || '', run: () => playItem(i, state.library) })));
+      out.push(
+        ...SCHEMA.flatMap((sec) => sec.rows.filter((r) => hit(r.label, sec.title)).map((r) => ({ icon: 'sliders', label: r.label, sub: `Settings · ${sec.title}`, run: () => (leavePlayer(), openSettingsAt(r.label)) }))).slice(0, 6)
+      );
+    }
+    return out;
+  }
+  function renderPalette() {
+    pal.items = paletteItems($('#pal-input').value.trim());
+    pal.at = Math.min(pal.at, Math.max(0, pal.items.length - 1));
+    $('#pal-list').innerHTML = pal.items.length
+      ? pal.items.map((i, n) => `<button class="pal-item ${n === pal.at ? 'at' : ''}" data-n="${n}">${icon(i.icon)}<span>${esc(i.label)}</span><em>${esc(i.sub)}</em></button>`).join('')
+      : '<p class="muted pal-none">Nothing found</p>';
+    $('.pal-item.at')?.scrollIntoView({ block: 'nearest' });
+  }
+  function openPalette() {
+    pal.open = true;
+    pal.at = 0;
+    $('#palette').hidden = false;
+    $('#pal-input').value = '';
+    renderPalette();
+    $('#pal-input').focus();
+  }
+  function closePalette() {
+    pal.open = false;
+    $('#palette').hidden = true;
+  }
+  function runPalette(n) {
+    const it = pal.items[n];
+    closePalette();
+    if (it) it.run();
+  }
+  $('#open-palette').addEventListener('click', openPalette);
+  $('#pal-input').addEventListener('input', () => {
+    pal.at = 0;
+    renderPalette();
+  });
+  $('#pal-input').addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      const n = pal.items.length || 1;
+      pal.at = (pal.at + (e.key === 'ArrowDown' ? 1 : -1) + n) % n;
+      renderPalette();
+    } else if (e.key === 'Enter') runPalette(pal.at);
+    else if (e.key === 'Escape') {
+      e.stopPropagation();
+      closePalette();
+    }
+  });
+  $('#pal-list').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-n]');
+    if (b) runPalette(Number(b.dataset.n));
+  });
+  $('#palette').addEventListener('mousedown', (e) => e.target.id === 'palette' && closePalette());
+
+  const SHORTCUTS = [
+    ['Everywhere', [['Ctrl+K', 'Search or jump anywhere'], ['Ctrl+1 / 2 / 3', 'Download, Library, Settings'], ['Ctrl+L', 'Paste a link'], ['Ctrl+N', 'New playlist'], ['Ctrl+F', 'Search the library'], ['Ctrl+click', 'Select several items'], ['?', 'This list']]],
+    ['Player', [['Space', 'Play or pause'], ['← →', 'Skip a few seconds (Shift: 30)'], ['J L', 'Back, forward'], ['↑ ↓', 'Volume'], ['M', 'Mute'], ['N P', 'Next, previous'], ['S', 'Shuffle'], ['R', 'Repeat'], ['F', 'Full screen'], ['I', 'Details'], ['Q', 'Up next'], ['< >', 'Speed'], ['0–9', 'Jump to 0–90%'], ['Esc', 'Shrink to the mini player']]],
+  ];
+  function showShortcuts() {
+    if ($('.keys-dialog')) return;
+    const mac = state.appInfo?.platform === 'darwin';
+    const wrap = document.createElement('div');
+    wrap.className = 'dialog-backdrop';
+    wrap.innerHTML = `<div class="dialog keys-dialog" role="dialog" aria-modal="true"><h3>Keyboard shortcuts</h3><div class="keys">${SHORTCUTS.map(
+      ([t, rows]) => `<section><h4>${t}</h4>${rows.map(([k, d]) => `<div><kbd>${esc(mac ? k.replace('Ctrl+', '⌘') : k)}</kbd><span>${esc(d)}</span></div>`).join('')}</section>`
+    ).join('')}</div><div class="dialog-actions"><button class="btn btn-primary" data-ok>Close</button></div></div>`;
+    document.body.appendChild(wrap);
+    const done = () => {
+      wrap.remove();
+      document.removeEventListener('keydown', onKey, true);
+    };
+    const onKey = (e) => {
+      if (e.key !== 'Escape' && e.key !== 'Enter') return;
+      e.preventDefault();
+      e.stopPropagation();
+      done();
+    };
+    document.addEventListener('keydown', onKey, true);
+    wrap.addEventListener('click', (e) => (e.target === wrap || e.target.closest('[data-ok]')) && done());
+  }
+
   /* ---------------- Confirm dialog ---------------- */
   function confirmDialog({ title, text, checkbox = '', ok = 'OK', danger = false }) {
     return new Promise((resolve) => {
@@ -1143,7 +1878,7 @@
   /* ================================================================
      Player
      ================================================================ */
-  const player = { item: null, el: null, lastSave: 0, idle: null, seeking: false, details: null, token: 0, compat: false, offset: 0 };
+  const player = { item: null, el: null, lastSave: 0, idle: null, seeking: false, details: null, token: 0, compat: false, offset: 0, queue: null, tab: 'details' };
   const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
   const store = {
     get: (k, d) => {
@@ -1171,16 +1906,6 @@
     return h ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`;
   };
   const resLabel = (h) => (!h ? '' : h >= 2000 ? '4K' : h >= 1400 ? '1440p' : h >= 1000 ? '1080p' : h >= 700 ? '720p' : `${h}p`);
-
-  function playlist() {
-    return (state.visible && state.visible.length ? state.visible : state.library).filter((i) => !i.missing);
-  }
-  function neighbor(dir) {
-    if (!player.item) return null;
-    const list = playlist();
-    const idx = list.findIndex((i) => i.id === player.item.id);
-    return idx < 0 ? null : list[idx + dir] || null;
-  }
 
   function setIcon(btn, name) {
     const span = $('span', btn) || btn;
@@ -1256,8 +1981,12 @@
     }
   }
 
-  async function openPlayer(item, { details = false } = {}) {
+  async function openPlayer(item, { details = false, queue = null } = {}) {
     closeMenu();
+    if (queue) setQueue(queue, item.id);
+    else if (!player.queue || !player.queue.ids.includes(item.id)) setQueue({ ids: [item.id], label: 'Library' }, item.id);
+    const mini = isMini() && player.keepMini;
+    player.keepMini = false;
     if (player.el) {
       savePosition();
       teardownMedia();
@@ -1273,8 +2002,8 @@
     player.duration = item.duration || 0;
     player.autoplay = !details;
     hideEnd();
-    $('#player-prev').disabled = !neighbor(-1);
-    $('#player-next').disabled = !neighbor(1);
+    $('#pm-title').textContent = item.title;
+    $('#pm-sub').textContent = item.uploader || siteName(item.extractor, item.url) || '';
     $('#player-title').textContent = item.title;
     $('#player-sub').textContent = [item.uploader || siteName(item.extractor, item.url), fmtDuration(item.duration), resLabel(item.tech?.height)]
       .filter(Boolean)
@@ -1301,12 +2030,16 @@
     $('#pc-pip').hidden = isAudio || !document.pictureInPictureEnabled;
     wireMedia(el, item, isAudio);
 
-    if ($('#player').hidden) api.setTitleBarOverlay({ color: '#000000', symbolColor: '#d4d6dd' }).catch(() => {});
+    if (!mini) setMini(false);
+    if (!mini) api.setTitleBarOverlay({ color: '#000000', symbolColor: '#d4d6dd' }).catch(() => {});
     $('#player').hidden = false;
     setSpinner(true);
     showChrome();
     syncControls();
+    if (details) player.tab = 'details';
     setInfoOpen(details || store.get('infoOpen', '0') === '1', false);
+    syncQueue();
+    markPlaying();
     api.updateItem(item.id, { lastPlayedAt: Date.now() });
     item.lastPlayedAt = Date.now();
     updateMediaSession(item);
@@ -1446,13 +2179,17 @@
   /* ---- end screen with up next ---- */
   function showEnd() {
     $('#player-resume').hidden = true;
+    if (queueOpts.repeat === 'one') return seekTo(0, { play: true });
     const next = neighbor(1);
     const end = $('#player-end');
-    const auto = state.settings.autoplayNext && next;
+    const wantsNext = next && (state.settings.autoplayNext || player.queue?.playlistId);
+    // Songs and the mini player move straight on; a video shows the countdown.
+    if (wantsNext && (isMini() || player.item.type === 'audio')) return stepPlayer(1);
+    const auto = wantsNext;
     end.innerHTML = `<div class="pe-inner">
       <button class="pe-replay" data-end="replay">${icon('refresh')}<span>Replay</span></button>
       ${next ? `<div class="pe-next">
-        <div class="pe-label">${auto ? 'Up next in <b id="pe-count">8</b>' : 'Up next'}</div>
+        <div class="pe-label">${auto ? 'Up next in <b id="pe-count">6</b>' : 'Up next'}</div>
         <button class="pe-card" data-end="next">
           <div class="pe-thumb">${next.thumbUrl ? `<img src="${esc(next.thumbUrl)}" alt="">` : icon(next.type === 'audio' ? 'music' : 'film')}<span>${icon('play')}</span></div>
           <div class="pe-text"><div class="pe-title">${esc(next.title)}</div><div class="pe-sub">${esc([next.uploader, fmtDuration(next.duration)].filter(Boolean).join(' · '))}</div></div>
@@ -1463,7 +2200,7 @@
     end.hidden = false;
     showChrome();
     if (auto) {
-      let n = 8;
+      let n = 6;
       player.endTick = setInterval(() => {
         n -= 1;
         const c = $('#pe-count');
@@ -1520,8 +2257,8 @@
     set('pause', () => player.el?.pause());
     set('previoustrack', () => stepPlayer(-1));
     set('nexttrack', () => stepPlayer(1));
-    set('seekbackward', () => seekBy(-10));
-    set('seekforward', () => seekBy(10));
+    set('seekbackward', () => seekBy(-skipBy()));
+    set('seekforward', () => seekBy(skipBy()));
     set('seekto', (d) => d.seekTime != null && seekTo(d.seekTime));
   }
 
@@ -1530,6 +2267,7 @@
     const el = player.el;
     if (!el) return;
     setIcon($('#pc-play'), el.paused ? 'play' : 'pause');
+    setIcon($('#pm-play'), el.paused ? 'play' : 'pause');
     $('#pc-play').title = el.paused ? 'Play (Space)' : 'Pause (Space)';
     const vol = el.muted ? 0 : el.volume;
     setIcon($('#pc-mute'), vol === 0 ? 'volumeX' : vol < 0.5 ? 'volumeLow' : 'volume');
@@ -1551,6 +2289,7 @@
     const pct = d ? (t / d) * 100 : 0;
     $('#pc-fill').style.width = `${pct}%`;
     $('#pc-knob').style.left = `${pct}%`;
+    $('#pm-fill').style.width = `${pct}%`;
     let buf = 0;
     const local = el.currentTime || 0;
     for (let i = 0; i < el.buffered.length; i++) if (el.buffered.start(i) <= local + 0.5) buf = Math.max(buf, el.buffered.end(i));
@@ -1650,15 +2389,16 @@
   // the middle to go full screen.
   $('#player-media').addEventListener('click', (e) => {
     if (e.target.closest('button, a, .player-error')) return;
+    if (isMini()) return setMini(false);
     togglePlay();
   });
   $('#player-media').addEventListener('dblclick', (e) => {
-    if (e.target.closest('button, a, .player-error') || player.item?.type === 'audio') return;
+    if (e.target.closest('button, a, .player-error') || player.item?.type === 'audio' || isMini()) return;
     const r = $('#player-media').getBoundingClientRect();
     const x = (e.clientX - r.left) / r.width;
     if (x < 0.3 || x > 0.7) {
       togglePlay(); // undo the single click's toggle
-      seekBy(x < 0.3 ? -10 : 10);
+      seekBy(x < 0.3 ? -skipBy() : skipBy());
     } else {
       togglePlay();
       toggleFullscreen();
@@ -1668,7 +2408,7 @@
     'wheel',
     (e) => {
       const el = player.el;
-      if (!el || e.target.closest('.pc-pop, .player-end')) return;
+      if (!el || isMini() || e.target.closest('.pc-pop, .player-end')) return;
       e.preventDefault();
       el.muted = false;
       el.volume = Math.min(1, Math.max(0, el.volume + (e.deltaY < 0 ? 0.05 : -0.05)));
@@ -1684,6 +2424,7 @@
   }
   function poke() {
     showChrome();
+    if (isMini()) return;
     clearTimeout(player.idle);
     player.idle = setTimeout(() => {
       const el = player.el;
@@ -1811,8 +2552,8 @@
   });
 
   $('#pc-play').addEventListener('click', togglePlay);
-  $('#pc-back').addEventListener('click', () => seekBy(-10));
-  $('#pc-fwd').addEventListener('click', () => seekBy(10));
+  $('#pc-back').addEventListener('click', () => seekBy(-skipBy()));
+  $('#pc-fwd').addEventListener('click', () => seekBy(skipBy()));
   $('#pc-mute').addEventListener('click', () => {
     const el = player.el;
     if (!el) return;
@@ -1879,8 +2620,24 @@
     $('#player').classList.toggle('info-open', open);
     $('#player-info-btn').classList.toggle('on', open);
     if (remember) store.set('infoOpen', open ? '1' : '0');
-    if (open) loadDetails();
+    if (!open) return;
+    $$('.pi-tab').forEach((b) => b.classList.toggle('on', b.dataset.tab === player.tab));
+    $('#pi-refresh').hidden = player.tab === 'queue' || !player.item?.url;
+    if (player.tab === 'queue') renderQueuePanel();
+    else loadDetails();
   }
+
+  function showTab(tab) {
+    const same = player.tab === tab && !$('#player-info').hidden;
+    player.tab = tab;
+    setInfoOpen(!same);
+  }
+  $$('.pi-tab').forEach((b) =>
+    b.addEventListener('click', () => {
+      player.tab = b.dataset.tab;
+      setInfoOpen(true);
+    })
+  );
 
   async function loadDetails(refresh = false) {
     const item = player.item;
@@ -1894,7 +2651,7 @@
       } catch (err) {
         res = { error: cleanErr(err) };
       }
-      if (player.item !== item) return;
+      if (player.item !== item || player.tab === 'queue') return;
       player.details = res || { meta: item.meta || null, tech: item.tech || null };
       if (player.details.meta) item.meta = player.details.meta;
       if (player.details.tech) item.tech = player.details.tech;
@@ -1971,7 +2728,13 @@
   $('#pi-body').addEventListener('click', (e) => {
     const a = e.target.closest('a, button');
     if (!a || !player.item) return;
-    if (a.dataset.ext) {
+    if (a.dataset.q) {
+      const it = byId(a.dataset.q);
+      if (it && it.id !== player.item.id) {
+        savePosition();
+        openPlayer(it);
+      }
+    } else if (a.dataset.ext) {
       e.preventDefault();
       api.openExternal(a.dataset.ext);
     } else if (a.dataset.seek != null) {
@@ -1984,7 +2747,8 @@
     } else if (a.dataset.act === 'reveal') api.revealItem(player.item.id);
     else if (a.dataset.act === 'page') api.openExternal(player.item.url);
   });
-  $('#player-info-btn').addEventListener('click', () => setInfoOpen($('#player-info').hidden));
+  $('#player-info-btn').addEventListener('click', () => showTab('details'));
+  $('#player-queue-btn').addEventListener('click', () => showTab('queue'));
   $('#pi-close').addEventListener('click', () => setInfoOpen(false));
   $('#pi-refresh').addEventListener('click', async () => {
     const b = $('#pi-refresh');
@@ -2011,6 +2775,44 @@
     }
   }
 
+  /* ---- mini player: the same player, shrunk into the corner ---- */
+  const isMini = () => $('#player').classList.contains('mini');
+  const skipBy = () => state.settings?.skipSeconds || 10;
+  function setMini(on) {
+    if (isMini() === on) return;
+    if (on && document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    $('#player').classList.toggle('mini', on);
+    $('#player').classList.remove('idle');
+    document.body.classList.toggle('has-mini', on);
+    if (on) {
+      speedMenu.hidden = true;
+      applyAppearance();
+      if (state.view === 'library') renderLibrary();
+    } else {
+      api.setTitleBarOverlay({ color: '#000000', symbolColor: '#d4d6dd' }).catch(() => {});
+      poke();
+    }
+    markPlaying();
+  }
+  /** Back / Esc: keep playing in the corner if something is playing, otherwise close. */
+  function leavePlayer() {
+    if ($('#player').hidden || isMini()) return;
+    const el = player.el;
+    if (state.settings.miniPlayer !== false && el && !el.paused && !el.ended && !el.error) setMini(true);
+    else closePlayer();
+  }
+  function markPlaying() {
+    const id = $('#player').hidden ? null : player.item?.id;
+    $$('.pl-row').forEach((r) => r.classList.toggle('now', r.dataset.id === id));
+  }
+  $('#pm-open').addEventListener('click', () => setMini(false));
+  $('#pm-play').addEventListener('click', togglePlay);
+  $('#pm-next').addEventListener('click', () => stepPlayer(1));
+  $('#pm-close').addEventListener('click', closePlayer);
+  $('#pc-shuffle').addEventListener('click', () => setShuffle(!queueOpts.shuffle));
+  $('#pc-repeat').addEventListener('click', cycleRepeat);
+  $('#player-add').addEventListener('click', (e) => player.item && addToMenu(e.currentTarget, [player.item.id]));
+
   function closePlayer() {
     if ($('#player').hidden) return;
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
@@ -2024,10 +2826,13 @@
     $('#player-media').innerHTML = '';
     if ('mediaSession' in navigator) navigator.mediaSession.metadata = null;
     $('#player').hidden = true;
-    $('#player').classList.remove('idle');
+    $('#player').classList.remove('idle', 'mini');
+    document.body.classList.remove('has-mini');
     player.item = null;
     player.el = null;
     player.details = null;
+    player.queue = null;
+    markPlaying();
     applyAppearance();
     if (state.view === 'library') renderLibrary();
   }
@@ -2037,16 +2842,18 @@
     const next = neighbor(dir);
     if (!next) return;
     savePosition();
+    player.keepMini = isMini();
     openPlayer(next);
   }
 
-  $('#player-close').addEventListener('click', closePlayer);
+  $('#player-close').addEventListener('click', leavePlayer);
+  $('#player-stop').addEventListener('click', closePlayer);
   $('#player-prev').addEventListener('click', () => stepPlayer(-1));
   $('#player-next').addEventListener('click', () => stepPlayer(1));
   $('#player-fav').addEventListener('click', () => player.item && toggleFavorite(player.item));
   $('#player-reveal').addEventListener('click', () => player.item && api.revealItem(player.item.id));
   document.addEventListener('keydown', (e) => {
-    if ($('#player').hidden || e.target.closest?.('input:not([type=range]), textarea') || !$('#dialog').hidden) return;
+    if ($('#player').hidden || isMini() || pal.open || $('.dialog-backdrop:not([hidden])') || e.target.closest?.('input:not([type=range]), textarea')) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const el = player.el;
     const k = e.key.toLowerCase();
@@ -2057,7 +2864,8 @@
     if (e.key === 'Escape') {
       if (!speedMenu.hidden) return (speedMenu.hidden = true);
       if (document.fullscreenElement) document.exitFullscreen();
-      else closePlayer();
+      else if (!$('#menu').hidden) closeMenu();
+      else leavePlayer();
     } else if (!el) {
       /* nothing playing */
     } else if (e.key === ' ' || k === 'k') {
@@ -2071,10 +2879,10 @@
       seekBy(e.shiftKey ? -30 : -5);
     } else if (k === 'l') {
       handled();
-      seekBy(10);
+      seekBy(skipBy());
     } else if (k === 'j') {
       handled();
-      seekBy(-10);
+      seekBy(-skipBy());
     } else if (e.key === 'ArrowUp') {
       handled();
       el.muted = false;
@@ -2086,7 +2894,10 @@
       osd(`Volume ${Math.round(el.volume * 100)}%`);
     } else if (k === 'm') el.muted = !el.muted;
     else if (k === 'f') toggleFullscreen();
-    else if (k === 'i') setInfoOpen($('#player-info').hidden);
+    else if (k === 'i') showTab('details');
+    else if (k === 'q') showTab('queue');
+    else if (k === 's') setShuffle(!queueOpts.shuffle);
+    else if (k === 'r') cycleRepeat();
     else if (k === 'n') stepPlayer(1);
     else if (k === 'p') stepPlayer(-1);
     else if (e.key === '>' || e.key === '<') {
@@ -2116,6 +2927,16 @@
      Settings
      ================================================================ */
   const ACCENTS = ['#10b981', '#6366f1', '#3b82f6', '#06b6d4', '#84cc16', '#f59e0b', '#f97316', '#ef4444', '#ec4899', '#a855f7'];
+  // name, dark background, dark surface, accent that goes with it
+  const PALETTES = [
+    ['stashr', 'Stashr', '#0e0f13', '#1b1d23', '#10b981'],
+    ['oled', 'Pure black', '#000000', '#141416', '#10b981'],
+    ['midnight', 'Midnight', '#0b1020', '#182142', '#6d8bff'],
+    ['forest', 'Forest', '#0c1410', '#1a2a21', '#84cc16'],
+    ['rose', 'Rose', '#160d13', '#2c1a25', '#f472b6'],
+    ['sand', 'Sand', '#15120d', '#2a241a', '#f59e0b'],
+    ['slate', 'Slate', '#12161c', '#212936', '#38bdf8'],
+  ];
   const TEMPLATE_PRESETS = [
     ['Title [id]', '%(title)s [%(id)s].%(ext)s'],
     ['Title', '%(title)s.%(ext)s'],
@@ -2130,8 +2951,26 @@
       icon: 'palette',
       rows: [
         { key: 'theme', label: 'Theme', type: 'segmented', options: [['system', 'System', 'monitor'], ['light', 'Light', 'sun'], ['dark', 'Dark', 'moon']] },
+        { key: 'palette', label: 'Look', desc: 'A full set of colors. You can still pick any accent below.', type: 'palette' },
         { key: 'accent', label: 'Accent color', desc: 'Used for buttons, progress bars and highlights.', type: 'accent' },
         { key: 'density', label: 'Density', desc: 'Compact fits more on screen.', type: 'segmented', options: [['comfortable', 'Comfortable'], ['compact', 'Compact']] },
+        { key: 'corners', label: 'Corners', type: 'segmented', options: [['sharp', 'Sharp'], ['rounded', 'Rounded'], ['soft', 'Soft']] },
+        { key: 'font', label: 'Text style', type: 'select', options: [['system', 'System'], ['readable', 'Easy to read'], ['serif', 'Serif'], ['mono', 'Monospace']] },
+        { key: 'uiScale', label: 'Interface size', desc: 'Makes everything in the window larger or smaller.', type: 'range', min: 80, max: 140, step: 5, unit: '%' },
+        { key: 'reduceMotion', label: 'Less movement', desc: 'Turns off animations.', type: 'toggle' },
+      ],
+    },
+    {
+      title: 'Layout',
+      icon: 'panel',
+      rows: [
+        { key: 'startPage', label: 'Open Stashr on', type: 'segmented', options: [['download', 'Download'], ['library', 'Library'], ['last', 'Last page']] },
+        { key: 'sidebar', label: 'Sidebar', type: 'segmented', options: [['full', 'Full'], ['compact', 'Icons only']] },
+        { key: 'libraryView', label: 'Library layout', type: 'segmented', options: [['grid', 'Grid', 'grid'], ['list', 'List', 'list']] },
+        { key: 'cardSize', label: 'Card size', type: 'segmented', options: [['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']] },
+        { key: 'showContinue', label: 'Continue watching row', desc: 'Shows what you started at the top of the library.', type: 'toggle' },
+        { key: 'showBadges', label: 'Labels on covers', desc: 'New, Watched and resolution labels.', type: 'toggle' },
+        { key: 'showDetails', label: 'Size and date under titles', type: 'toggle' },
       ],
     },
     {
@@ -2171,14 +3010,14 @@
       ],
     },
     {
-      title: 'Library and player',
+      title: 'Player',
       icon: 'play',
       rows: [
         { key: 'resumePlayback', label: 'Resume where you left off', desc: 'Saves your spot in every video and song, and picks up there next time.', type: 'toggle' },
         { key: 'hardwareDecode', label: 'Hardware video decoding', desc: 'Uses your graphics card for smooth, low-power playback. Turn off if some videos won’t play.', type: 'toggle' },
-        { key: 'autoplayNext', label: 'Autoplay next', desc: 'Starts the next item in your library a few seconds after one ends.', type: 'toggle' },
-        { key: 'libraryView', label: 'Library layout', type: 'segmented', options: [['grid', 'Grid', 'grid'], ['list', 'List', 'list']] },
-        { key: 'cardSize', label: 'Card size', type: 'segmented', options: [['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']] },
+        { key: 'autoplayNext', label: 'Autoplay next', desc: 'Starts the next item in your library when one ends. Playlists always continue.', type: 'toggle' },
+        { key: 'miniPlayer', label: 'Mini player', desc: 'Keeps playing in the corner when you go back to browsing.', type: 'toggle' },
+        { key: 'skipSeconds', label: 'Skip buttons', type: 'segmented', options: [['5', '5 s'], ['10', '10 s'], ['15', '15 s'], ['30', '30 s']] },
       ],
     },
     {
@@ -2187,7 +3026,7 @@
       rows: [
         { key: 'clipboardWatch', label: 'Detect links in clipboard', desc: 'Offers to fetch a copied link when you switch to Stashr.', type: 'toggle' },
         { key: 'notifications', label: 'Desktop notifications', desc: 'Notify when a download finishes.', type: 'toggle' },
-        { key: 'checkAppUpdates', label: 'Tell me about new versions', desc: 'Checks GitHub once a day for a newer Stashr and shows a notice. It never installs anything by itself.', type: 'toggle' },
+        { key: 'checkAppUpdates', label: 'Tell me about new versions', desc: 'Checks GitHub once a day for a newer Stashr and shows a notice. It installs only when you press Update now.', type: 'toggle' },
       ],
     },
   ];
@@ -2206,7 +3045,11 @@
           .map(([val, label]) => `<option value="${esc(val)}" ${String(v) === val ? 'selected' : ''}>${esc(label)}</option>`)
           .join('')}</select></div>`;
       case 'range':
-        return `<input type="range" data-key="${row.key}" min="${row.min}" max="${row.max}" value="${v}"><span class="range-val">${v}</span>`;
+        return `<input type="range" data-key="${row.key}" min="${row.min}" max="${row.max}" step="${row.step || 1}" value="${v}" data-unit="${row.unit || ''}" aria-label="${esc(row.label)}"><span class="range-val">${v}${row.unit || ''}</span>`;
+      case 'palette':
+        return `<div class="looks">${PALETTES.map(
+          ([id, name, bg, sf, ac]) => `<button class="look ${v === id ? 'active' : ''}" data-look="${id}" data-look-accent="${ac}" title="${name}"><span style="background:${bg}"><i style="background:${sf}"></i><i style="background:${ac}"></i></span>${name}</button>`
+        ).join('')}</div>`;
       case 'text':
         return `<input class="input ${row.wide ? 'wide' : ''}" type="text" data-key="${row.key}" value="${esc(v)}" placeholder="${esc(row.placeholder || '')}" spellcheck="false">`;
       case 'folder':
@@ -2226,10 +3069,14 @@
     const s = state.settings;
     const root = $('#settings-root');
     const scroll = $('#view-settings').scrollTop;
+    const nav = [...SCHEMA.map((sec) => [sec.title, sec.icon]), ['Download engine', 'cpu'], ['About', 'info']];
     root.innerHTML =
+      `<nav class="set-nav"><label class="search">${icon('search')}<input id="set-search" type="search" placeholder="Find a setting" spellcheck="false" value="${esc(state.setQ || '')}"></label>${nav
+        .map(([t, ic]) => `<button data-sec="${esc(t)}">${icon(ic)}<span>${esc(t)}</span></button>`)
+        .join('')}</nav><div class="set-body">` +
       SCHEMA.map(
         (sec) => `
-      <section class="settings-section">
+      <section class="settings-section" data-title="${esc(sec.title)}">
         <h3>${icon(sec.icon)}${sec.title}</h3>
         <div class="settings-card">
           ${sec.rows
@@ -2251,11 +3098,11 @@
         </div>
       </section>`
       ).join('') +
-      `<section class="settings-section" id="settings-engine">
+      `<section class="settings-section" id="settings-engine" data-title="Download engine">
         <h3>${icon('cpu')}Download engine</h3>
         <div class="settings-card" id="engine-card"></div>
       </section>
-      <section class="settings-section">
+      <section class="settings-section" data-title="About">
         <h3>${icon('info')}About</h3>
         <div class="settings-card">
           <div class="setting">
@@ -2269,7 +3116,7 @@
           </div>
           <div class="setting">
             <div class="setting-text"><div class="setting-label">Updates</div><div class="setting-desc" id="update-note">${updateNote()}</div></div>
-            <div class="setting-control"><button class="btn btn-sm btn-outline" id="check-update">${icon('refresh')}Check now</button></div>
+            <div class="setting-control"><button class="btn btn-sm btn-primary" id="update-now" ${state.update ? '' : 'hidden'}>${icon('download')}Update now</button><button class="btn btn-sm btn-outline" id="check-update">${icon('refresh')}Check now</button></div>
           </div>
           <div class="setting">
             <div class="setting-text"><div class="setting-label">Check downloads</div><div class="setting-desc">Tests the engine, video tools, your save folder and a connection to YouTube.</div></div>
@@ -2285,10 +3132,61 @@
             <div class="setting-control"><button class="btn btn-sm btn-danger" id="uninstall-app">${icon('trash')}Uninstall</button></div>
           </div>
         </div>
-      </section>`;
+      </section>
+      <div class="empty" id="set-none" hidden><p class="empty-title">No setting matches</p></div></div>`;
     renderEngineSection();
     bindSettings(root);
+    $('#update-now').addEventListener('click', updateNow);
+    $('#set-search').addEventListener('input', (e) => {
+      state.setQ = e.target.value;
+      filterSettings();
+    });
+    $('.set-nav', root).addEventListener('click', (e) => {
+      const b = e.target.closest('[data-sec]');
+      if (!b) return;
+      state.setQ = $('#set-search').value = '';
+      filterSettings();
+      $(`.settings-section[data-title="${CSS.escape(b.dataset.sec)}"]`).scrollIntoView({ block: 'start', behavior: state.settings.reduceMotion ? 'auto' : 'smooth' });
+    });
+    filterSettings();
     $('#view-settings').scrollTop = scroll;
+    spySettings();
+  }
+
+  function filterSettings() {
+    const words = (state.setQ || '').toLowerCase().split(/\s+/).filter(Boolean);
+    let any = false;
+    $$('#settings-root .settings-section').forEach((sec) => {
+      const title = sec.dataset.title.toLowerCase();
+      let shown = 0;
+      $$('.setting', sec).forEach((r) => {
+        const text = `${title} ${r.textContent.toLowerCase()}`;
+        r.classList.toggle('filtered', !words.every((w) => text.includes(w)));
+        if (!r.classList.contains('filtered')) shown++;
+      });
+      sec.hidden = !shown;
+      any = any || shown > 0;
+    });
+    $('#set-none').hidden = any;
+  }
+  function spySettings() {
+    const top = $('#view-settings').getBoundingClientRect().top;
+    let cur = null;
+    const secs = $$('#settings-root .settings-section:not([hidden])');
+    for (const sec of secs) if (!cur || sec.getBoundingClientRect().top - top < 140) cur = sec;
+    const v = $('#view-settings');
+    if (secs.length && v.scrollTop + v.clientHeight >= v.scrollHeight - 4 && v.scrollTop > 0) cur = secs[secs.length - 1];
+    $$('.set-nav [data-sec]').forEach((b) => b.classList.toggle('active', !!cur && b.dataset.sec === cur.dataset.title));
+  }
+  $('#view-settings').addEventListener('scroll', spySettings, { passive: true });
+  function openSettingsAt(label) {
+    state.setQ = '';
+    setView('settings');
+    const row = $$('#settings-root .setting').find((r) => $('.setting-label', r)?.textContent.trim() === label);
+    if (!row) return;
+    row.scrollIntoView({ block: 'center' });
+    row.classList.add('flash');
+    setTimeout(() => row.classList.remove('flash'), 1600);
   }
 
   function renderEngineSection() {
@@ -2397,7 +3295,7 @@
     );
     $$('select[data-key]', root).forEach((el) => el.addEventListener('change', () => saveSetting({ [el.dataset.key]: el.value })));
     $$('input[type="range"][data-key]', root).forEach((el) => {
-      el.addEventListener('input', () => (el.nextElementSibling.textContent = el.value));
+      el.addEventListener('input', () => (el.nextElementSibling.textContent = el.value + (el.dataset.unit || '')));
       el.addEventListener('change', () => saveSetting({ [el.dataset.key]: Number(el.value) }));
     });
     $$('input[type="text"][data-key]', root).forEach((el) => {
@@ -2427,6 +3325,12 @@
         renderSettings();
       });
     });
+    $$('[data-look]', root).forEach((el) =>
+      el.addEventListener('click', async () => {
+        await saveSetting({ palette: el.dataset.look, accent: el.dataset.lookAccent });
+        renderSettings();
+      })
+    );
     $$('[data-accent]', root).forEach((el) =>
       el.addEventListener('click', async () => {
         await saveSetting({ accent: el.dataset.accent });
@@ -2520,9 +3424,41 @@
      ================================================================ */
   document.addEventListener('keydown', (e) => {
     const mod = e.ctrlKey || e.metaKey;
-    if (e.key === 'Escape') closeMenu();
+    const typing = e.target.closest?.('input, textarea, select');
+    if (e.key === 'Escape') {
+      if (!$('#menu').hidden) closeMenu();
+      else if (state.selecting && ($('#player').hidden || isMini())) setSelecting(false);
+    }
+    if ($('.dialog-backdrop:not([hidden])')) return;
+    if (!mod && e.key === '?' && !typing) return showShortcuts();
+    if (!mod && e.key === ' ' && isMini() && !typing && !e.target.closest?.('button')) {
+      e.preventDefault();
+      return togglePlay();
+    }
     if (!mod) return;
-    if (['1', '2', '3', ','].includes(e.key)) closePlayer();
+    const key = e.key.toLowerCase();
+    if (key === 'k') {
+      e.preventDefault();
+      return pal.open ? closePalette() : openPalette();
+    }
+    if (key === 'n') {
+      e.preventDefault();
+      return newPlaylist();
+    }
+    if (key === 'a' && state.selecting && !typing) {
+      e.preventDefault();
+      return $('#sel-bar [data-sel="all"]').click();
+    }
+    if (key === 'f' && state.view !== 'settings' && ($('#player').hidden || isMini())) {
+      e.preventDefault();
+      if (state.view !== 'library') setView('library');
+      return $('#lib-search').focus();
+    }
+    if (key === 'f' && state.view === 'settings') {
+      e.preventDefault();
+      return $('#set-search').focus();
+    }
+    if (['1', '2', '3', ','].includes(e.key) || key === 'l') leavePlayer();
     if (e.key === '1') setView('download');
     else if (e.key === '2') setView('library');
     else if (e.key === '3' || e.key === ',') setView('settings');
@@ -2531,9 +3467,6 @@
       setView('download');
       urlInput.focus();
       urlInput.select();
-    } else if (e.key.toLowerCase() === 'f' && state.view === 'library') {
-      e.preventDefault();
-      $('#lib-search').focus();
     } else if (e.key.toLowerCase() === 'v' && state.view === 'download' && document.activeElement !== urlInput && !e.target.closest('input, textarea')) {
       e.preventDefault();
       $('#paste-btn').click();
@@ -2549,13 +3482,20 @@
     state.settings = settings;
     state.appInfo = appInfo;
     document.body.classList.add(`platform-${appInfo.platform}`);
+    queueOpts.shuffle = store.get('shuffle', '0') === '1';
+    queueOpts.repeat = ['all', 'one'].includes(store.get('repeat', 'off')) ? store.get('repeat', 'off') : 'off';
     applyAppearance();
     jobs.sort((a, b) => a.createdAt - b.createdAt).forEach(renderJob);
     updateQueueChrome();
     await Promise.all([refreshEngine(), loadLibrary()]);
-    checkClipboard();
+    await loadPlaylists();
+    const start = settings.startPage === 'last' ? store.get('view', 'download') : settings.startPage;
+    if (start && start !== 'download') setView(start);
+    else {
+      checkClipboard();
+      urlInput.focus();
+    }
     updateNetwork();
-    urlInput.focus();
 
     // Optional deep-links used by the preview/screenshot tooling
     const qp = new URLSearchParams(location.search);

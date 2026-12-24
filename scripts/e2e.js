@@ -43,7 +43,7 @@ app.whenReady().then(async () => {
     check('window loads the app page', (await js('location.protocol')) === 'file:');
     check('the real bridge is present, not the demo one', (await js('!!window.api && window.api.isMock === false')) === true);
     check('the demo backend is not loaded in the app', (await js("!document.querySelector('script[src*=\"mock-api\"]') && !window.__mock")) === true);
-    check('the bridge exposes only named functions', (await js("Object.entries(window.api).filter(([k, v]) => typeof v === 'function' && k !== 'on').length")) === 38);
+    check('the bridge exposes only named functions', (await js("Object.entries(window.api).filter(([k, v]) => typeof v === 'function' && k !== 'on').length")) === 47);
     check('no Node.js or Electron objects leak into the page', (await js("typeof require === 'undefined' && typeof process === 'undefined' && typeof module === 'undefined'")) === true);
 
     // Settings are validated in the main process

@@ -10,9 +10,21 @@ function defaultSettings() {
     density: 'comfortable', // comfortable | compact
     libraryView: 'grid', // grid | list
     cardSize: 'medium', // small | medium | large
+    palette: 'stashr', // color set, see [data-palette] in styles.css
+    corners: 'rounded', // sharp | rounded | soft
+    font: 'system', // system | readable | serif | mono
+    uiScale: 100, // percent, 80 to 140
+    sidebar: 'full', // full | compact
+    startPage: 'download', // download | library | last
+    showContinue: true,
+    showBadges: true,
+    showDetails: true,
+    reduceMotion: false,
     hardwareDecode: true,
     resumePlayback: true,
     autoplayNext: false,
+    miniPlayer: true,
+    skipSeconds: 10, // 5 | 10 | 15 | 30
 
     // Downloads
     downloadDir: path.join(app.getPath('downloads'), 'Stashr'),
@@ -50,9 +62,11 @@ function defaultSettings() {
     ytdlpPath: '',
     ffmpegPath: '',
 
+    // Which video decoding setup works on this computer (see video-check.js)
+    videoCheck: null,
+
     // Window
     windowBounds: null,
-
   };
 }
 

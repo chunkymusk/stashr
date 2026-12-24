@@ -3,7 +3,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 const invoke = (channel) => (...args) => ipcRenderer.invoke(channel, ...args);
 
-const EVENTS = new Set(['downloads:update', 'downloads:removed', 'library:changed', 'library:scan', 'engine:progress', 'app:play', 'app:update']);
+const EVENTS = new Set(['downloads:update', 'downloads:removed', 'library:changed', 'library:scan', 'engine:progress', 'app:play', 'app:update', 'app:updateProgress', 'playlists:changed']);
 
 contextBridge.exposeInMainWorld('api', {
   isMock: false,
@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld('api', {
   diagnose: invoke('app:diagnose'),
   uninstall: invoke('app:uninstall'),
   checkAppUpdate: invoke('app:checkUpdate'),
+  selfUpdate: invoke('app:selfUpdate'),
 
   getSettings: invoke('settings:get'),
   setSettings: invoke('settings:set'),
@@ -48,6 +49,16 @@ contextBridge.exposeInMainWorld('api', {
   updateItem: invoke('library:update'),
   scanFolder: invoke('library:scan'),
   itemDetails: invoke('library:details'),
+
+  listPlaylists: invoke('playlists:list'),
+  createPlaylist: invoke('playlists:create'),
+  updatePlaylist: invoke('playlists:update'),
+  removePlaylist: invoke('playlists:remove'),
+  addToPlaylist: invoke('playlists:add'),
+  removeFromPlaylist: invoke('playlists:removeItems'),
+  reorderPlaylist: invoke('playlists:reorder'),
+  exportPlaylist: invoke('playlists:export'),
+
   prepareMedia: invoke('player:prepare'),
   stopStream: invoke('player:stop'),
   previewFrame: invoke('player:frame'),

@@ -12,26 +12,34 @@
 <p align="center">
   <a href="../../releases/latest"><b>⬇ Download for Windows</b></a> ·
   <a href="../../releases/latest"><b>⬇ Download for Mac</b></a> ·
+  <a href="../../releases/latest"><b>⬇ Download for Android</b></a> ·
   <a href="#build-from-source">Build from source</a> ·
   <a href="#roadmap">Roadmap</a>
 </p>
 
 ---
 
-> **Version 1.4.0.** Stashr (formerly Fetchly). If you used Fetchly, your settings and library move over automatically. See the [changelog](CHANGELOG.md).
+> **Version 2.0.** Playlists, a mini player, new looks and an Android app. See the [changelog](CHANGELOG.md).
 
 ## Features
 
 **Download**
 - **Paste and go.** Works with YouTube, Vimeo, TikTok, SoundCloud, X, Twitch and [1,000+ sites](https://github.com/yt-dlp/yt-dlp/blob/master/supportedsites.md).
-- **Video or audio.** 4K/1440p/1080p/720p… in MP4, MKV or WebM, or audio-only in MP3, M4A, Opus, FLAC or WAV. Shows estimated file sizes.
-- **Playlists.** Pick which items to download.
+- **Video or audio.** 4K/1440p/1080p/720p… in MP4, MKV or WebM, or audio-only in MP3, M4A, Opus, FLAC or WAV. Shows the size of the file you will get.
+- **Whole playlists.** Pick which items to download, and turn them into a playlist of your own.
 - **Download queue.** Parallel downloads, live speed and ETA, cancel and retry, plus taskbar progress.
 - **Self-healing downloads.** If an attempt fails, Stashr retries on its own: without browser cookies, with other site clients, with any working format, and finally with a freshly updated engine. If your download folder is blocked (for example by macOS privacy settings), it saves to Movies/Videos → Stashr instead and tells you.
 - **Fast and small.** Parallel fragment downloads beat per-connection throttling, and "Smaller files" (on by default) picks AV1/VP9, about half the size of H.264 at the same quality.
 - **Check downloads.** Settings → About runs a real test of the engine, video tools, your save folder and YouTube.
 
+**Playlists**
+- **Make your own**, drag to reorder, play all or shuffle, and export them for other players.
+- **Let them fill themselves.** A playlist called "CaseOh vids" can collect every download with "caseoh" in the channel or title.
+- **Add from anywhere:** while downloading, from the library (also several at once), from the player, or by dragging onto the sidebar.
+
 **Library and player**
+- **Mini player.** Keeps playing in the corner while you browse.
+- **Up next.** See the queue, shuffle, repeat, or play something next.
 - **Built-in player for everything.** Every video and song plays inside Stashr, never in another app. Formats the player can't read directly (AVI, WMV, AC-3/DTS audio, WMA and more) are converted on the fly.
 - **Easy seeking.** Hover the seek bar to preview frames, drag to any spot, skip 10 seconds with the buttons, arrow keys or a double-click on either side of the picture, and pick from chapters.
 - **Remembers your spot.** Every video and song resumes where you stopped, with a one-click "Start over". When something ends you get Replay and Up next, with optional autoplay.
@@ -44,7 +52,8 @@
 - **One-click folder.** Open your downloads folder straight from the library.
 
 **Make it yours**
-- Light, dark or system theme, accent colors, compact mode, file-name patterns, subtitles, embedded thumbnails and metadata, SponsorBlock, speed limit, proxy and browser cookies.
+- Seven looks in light and dark, any accent color, corner and text styles, interface size, icons-only sidebar, start page, and switches for what the library shows.
+- File-name patterns, subtitles, embedded thumbnails and metadata, SponsorBlock, speed limit, proxy and browser cookies.
 - **Clipboard detection.** Copy a link, switch to Stashr, and it offers to fetch it. You can also drag a link onto the window.
 - **Self-updating engine.** Uses [yt-dlp](https://github.com/yt-dlp/yt-dlp), which it downloads and keeps up to date. FFmpeg is bundled.
 
@@ -52,6 +61,8 @@
 
 | Shortcut | Action |
 | --- | --- |
+| `Ctrl+K` | Search or jump anywhere |
+| `Ctrl+N` | New playlist |
 | `Ctrl+L` | Focus the link box |
 | `Ctrl+V` | Paste and fetch (on the Download page) |
 | `Ctrl+1` / `2` / `3` | Download / Library / Settings |
@@ -61,15 +72,30 @@
 | `↑` `↓` / `M` | Player: volume / mute |
 | `F` / `I` | Player: full screen / details panel |
 | `N` / `P` | Player: next / previous |
+| `S` / `R` / `Q` | Player: shuffle / repeat / up next |
 | `<` `>` / `0`–`9` | Player: speed / jump to 0–90% |
 | `Home` / `End` | Player: jump to start / end |
 | `,` `.` | Player: step one frame (while paused) |
 | Double-click left / right | Player: skip back / forward 10 s |
-| `Esc` | Leave full screen, then close the player |
+| `Esc` | Leave full screen, then shrink to the mini player |
 
-## Install
+## Install or update with one command
 
-**Windows:** download `Stashr-Setup-x.y.z.exe` (or the no-install `Stashr-Portable-x.y.z.exe`) from [**Releases**](../../releases/latest). The app isn't code-signed yet, so SmartScreen may warn you. Click **More info → Run anyway**. Installing over Fetchly upgrades it in place.
+Removes the old version, installs the newest one and opens it. Your library, playlists, settings and files stay. Each download is checked against its published fingerprint first.
+
+**Windows** (PowerShell):
+```powershell
+irm https://raw.githubusercontent.com/chunkymusk/stashr/main/install.ps1 | iex
+```
+
+**Mac with Apple Silicon** (Terminal):
+```bash
+curl -fsSL https://raw.githubusercontent.com/chunkymusk/stashr/main/install.sh | bash
+```
+
+## Install by hand
+
+**Windows:** download `Stashr-Setup-x.y.z.exe` (or the no-install `Stashr-Portable-x.y.z.exe`) from [**Releases**](../../releases/latest). The app isn't code-signed yet, so SmartScreen may warn you. Click **More info → Run anyway**.
 
 **Mac (Apple Silicon):** download `Stashr-x.y.z-mac-arm64.dmg`, open it, and drag Stashr into Applications. Stashr isn't notarized by Apple yet, so approve it once:
 1. Open Stashr. macOS says it can't verify the app. Click **Done**.
@@ -78,7 +104,9 @@
 
 On first launch Stashr downloads the yt-dlp engine (about 18 MB) and checks it against the checksums published with the release, which takes a few seconds. It updates itself daily, since sites change often.
 
-Stashr tells you when a new version of the app is out (Settings → Behavior turns this off), but it doesn't install updates by itself: download the new version and install it over the old one.
+**Android 8 or newer:** download `Stashr-x.y.z-android.apk` on your phone and open it. Android asks once to allow installs from your browser. More in [`android/`](android/README.md).
+
+Stashr tells you when a new version is out (Settings → Behavior turns this off). On Windows, **Update now** installs it.
 
 ## If YouTube says it's limiting downloads
 
@@ -149,7 +177,8 @@ scripts/       Icon generator, packaging hook, preview server and end-to-end tes
 - [ ] Signed and notarized builds (support is in place; needs an Apple Developer ID)
 - [ ] Automatic updates (after signing)
 - [ ] Linux AppImage
-- [ ] Mobile app (Android first)
+- [x] Playlists
+- [x] Android app
 - [ ] Browser extension: "Send to Stashr"
 - [ ] Scheduled and channel-subscription downloads
 

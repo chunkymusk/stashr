@@ -6,6 +6,7 @@ const { JsonStore } = require('./store');
 const { defaultSettings } = require('./defaults');
 const { DownloadManager } = require('./downloads');
 const { Library } = require('./library');
+const { Playlists, toM3u } = require('./playlists');
 const engine = require('./engine');
 const media = require('./media');
 const stream = require('./stream');
@@ -14,12 +15,15 @@ const updates = require('./updates');
 const { sanitizeSettings } = require('./settings-schema');
 const { isKnownFolder, samePathish } = require('./folders');
 
+const videoCheck = require('./video-check');
+
 const isMac = process.platform === 'darwin';
 
-// Some graphics drivers fail on certain videos; the player offers to switch to software decoding.
+// Some graphics drivers fail on videos; video-check.js finds a setup that works on this computer.
+let videoMode = 'auto';
 try {
   const saved = JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'settings.json'), 'utf8'));
-  if (saved.hardwareDecode === false) app.commandLine.appendSwitch('disable-accelerated-video-decode');
+  videoMode = videoCheck.applyMode(app.commandLine, saved);
 } catch {
   /* first run */
 }
@@ -28,6 +32,7 @@ const ENGINE_CHECK_INTERVAL = 24 * 60 * 60 * 1000; // daily: sites change often
 let win = null;
 let settings;
 let library;
+let playlists;
 let manager;
 let engineBusy = null;
 // Program files the user picked in the native file dialog; only these may become the yt-dlp/FFmpeg path.
@@ -44,6 +49,22 @@ app.setAppUserModelId('app.fetchly.desktop');
 function send(channel, payload) {
   if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
 }
+
+const inLibrary = () => {
+  const ids = new Set(library.store.get().map((i) => i.id));
+  return (id) => ids.has(id);
+};
+
+function forgetItems(ids) {
+  if (playlists.forget(ids)) send('playlists:changed');
+}
+
+/** The interface size from Settings. The window buttons strip grows with it so it stays aligned. */
+function applyScale() {
+  if (!win || win.isDestroyed()) return;
+  win.webContents.setZoomFactor((settings.get().uiScale || 100) / 100);
+}
+const overlayHeight = () => Math.round((48 * (settings.get().uiScale || 100)) / 100);
 
 function isHttpUrl(value) {
   try {
@@ -65,7 +86,27 @@ function knownFolder(dir) {
 /* Window                                                              */
 /* ------------------------------------------------------------------ */
 
-function createWindow() {
+/** Restarts Stashr. The portable version has to start through its own .exe, not the unpacked copy. */
+function restartApp() {
+  for (const s of [settings, library, playlists]) if (s) s.flush();
+  const portable = process.env.PORTABLE_EXECUTABLE_FILE;
+  app.relaunch(portable ? { execPath: portable } : undefined);
+  app.exit(0);
+}
+
+/** First launch and after driver or app updates (Windows): make sure videos will play. See video-check.js. */
+async function checkVideo() {
+  if (process.platform !== 'win32' || !app.isPackaged || settings.get().hardwareDecode === false) return;
+  const info = await videoCheck.gpuInfo(app);
+  if (!info) return;
+  const key = videoCheck.hardwareKey(info, [app.getVersion(), process.versions.chrome]);
+  let step = videoCheck.nextStep(settings.get().videoCheck, key, videoMode, null);
+  if (step.test) step = videoCheck.nextStep(settings.get().videoCheck, key, videoMode, await videoCheck.playClip());
+  if (step.save) settings.patch({ videoCheck: step.save });
+  if (step.restart) restartApp();
+}
+
+function createWindow({ after = Promise.resolve() } = {}) {
   const b = settings.get().windowBounds || {};
   win = new BrowserWindow({
     width: b.width || 1200,
@@ -81,7 +122,7 @@ function createWindow() {
     titleBarStyle: 'hidden',
     ...(isMac
       ? { trafficLightPosition: { x: 18, y: 16 } }
-      : { titleBarOverlay: { color: '#0e0f13', symbolColor: '#9a9ca5', height: 48 } }),
+      : { titleBarOverlay: { color: '#0e0f13', symbolColor: '#9a9ca5', height: overlayHeight() } }),
     webPreferences: {
       preload: path.join(__dirname, '..', 'preload.js'),
       contextIsolation: true,
@@ -93,7 +134,8 @@ function createWindow() {
 
   if (b.maximized) win.maximize();
   win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
-  win.once('ready-to-show', () => win.show());
+  win.webContents.on('did-finish-load', applyScale);
+  win.once('ready-to-show', () => after.then(() => win && !win.isDestroyed() && win.show()));
 
   // Never navigate away from the app; open external links in the browser
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -264,8 +306,12 @@ function wireManager() {
     updateTaskbarProgress();
   });
   manager.on('complete', (job) => {
+    const before = library.byPath(job.filePath);
     const entry = library.addFromJob(job);
+    if (before) playlists.replace(before.id, entry.id);
+    const joined = playlists.autoAdd(entry);
     send('library:changed');
+    send('playlists:changed', { joined, title: entry.title });
     cacheThumbs([entry.id]);
     const s = settings.get();
     if (s.notifications && Notification.isSupported()) {
@@ -305,11 +351,14 @@ function registerIpc() {
     const next = settings.patch(clean);
     if ('proxy' in clean) http.applyProxy(next.proxy).catch(() => {});
     if ('concurrency' in clean) manager.pump();
+    if ('uiScale' in clean) applyScale();
     return next;
   });
   ipcMain.handle('settings:reset', () => {
-    const keep = { windowBounds: settings.get().windowBounds, lastEngineCheck: settings.get().lastEngineCheck };
-    return settings.set({ ...defaultSettings(), ...keep });
+    const keep = { windowBounds: settings.get().windowBounds, lastEngineCheck: settings.get().lastEngineCheck, videoCheck: settings.get().videoCheck };
+    const next = settings.set({ ...defaultSettings(), ...keep, brandVersion: 3 });
+    applyScale();
+    return next;
   });
 
   ipcMain.handle('dialog:chooseFolder', async (_e, current) => {
@@ -330,7 +379,7 @@ function registerIpc() {
   ipcMain.handle('window:overlay', (_e, { color, symbolColor }) => {
     if (!win || isMac || typeof win.setTitleBarOverlay !== 'function') return;
     try {
-      win.setTitleBarOverlay({ color, symbolColor, height: 48 });
+      win.setTitleBarOverlay({ color, symbolColor, height: overlayHeight() });
       win.setBackgroundColor(color);
     } catch {
       /* unsupported on this platform */
@@ -338,10 +387,7 @@ function registerIpc() {
   });
 
   ipcMain.handle('app:relaunch', () => {
-    settings.flush();
-    library.flush();
-    app.relaunch();
-    app.exit(0);
+    restartApp();
   });
 
   // Settings → "Check downloads": every step a download needs, tested for real.
@@ -381,6 +427,7 @@ function registerIpc() {
     if (!app.isPackaged) return { ok: false, message: 'Uninstall works in the installed app only.' };
     settings.flush();
     library.flush();
+    playlists.flush();
     manager.cancelAll();
     stream.stopAll();
     const dataDir = app.getPath('userData');
@@ -413,7 +460,31 @@ function registerIpc() {
     return { ok: true };
   });
 
-  // Update notice: looks at GitHub's latest release and reports; never installs anything.
+  // "Update now" (Windows, installed version): downloads the installer from the project's own release,
+  // checks its fingerprint, then installs over the old version. Library, playlists and settings stay.
+  let updating = null;
+  ipcMain.handle('app:selfUpdate', () => {
+    if (process.platform !== 'win32' || !app.isPackaged || process.env.PORTABLE_EXECUTABLE_FILE) return { ok: false, reason: 'manual' };
+    if (manager.activeCount()) throw new Error('Finish or cancel your downloads first, then update.');
+    updating =
+      updating ||
+      updates
+        .downloadInstaller(app.getVersion(), path.join(app.getPath('temp'), 'stashr', 'update'), (p) => send('app:updateProgress', p))
+        .then((file) => {
+          settings.flush();
+          library.flush();
+          playlists.flush();
+          require('child_process').spawn(file, ['/S', '--force-run'], { detached: true, stdio: 'ignore' }).unref();
+          setTimeout(() => app.quit(), 300);
+          return { ok: true };
+        })
+        .finally(() => {
+          updating = null;
+        });
+    return updating;
+  });
+
+  // Update notice: looks at GitHub's latest release and reports; installs only through "Update now".
   ipcMain.handle('app:checkUpdate', async () => {
     const info = await runUpdateCheck();
     return info;
@@ -453,7 +524,11 @@ function registerIpc() {
   ipcMain.handle('downloads:add', (_e, items, opts) => {
     const valid = (Array.isArray(items) ? items : []).filter((i) => i && isHttpUrl(i.url));
     if (!valid.length) throw new Error('Nothing to download.');
-    return manager.add(valid, opts || {});
+    const o = opts || {};
+    const ids = manager.add(valid, o);
+    // Library items get their download's id, so a playlist can hold its place in order right away.
+    if (o.playlistId && playlists.addItems(String(o.playlistId), ids)) send('playlists:changed');
+    return ids;
   });
   ipcMain.handle('downloads:cancel', (_e, id) => manager.cancel(id));
   ipcMain.handle('downloads:retry', (_e, id) => manager.retry(id));
@@ -479,15 +554,24 @@ function registerIpc() {
     if (item) shell.showItemInFolder(item.filePath);
   });
   ipcMain.handle('library:remove', (_e, id) => {
-    library.remove(id);
+    for (const i of [].concat(id)) library.remove(i);
+    forgetItems([].concat(id));
     send('library:changed');
   });
   ipcMain.handle('library:trash', async (_e, id) => {
-    const item = library.get(id);
-    if (!item) return;
-    if (fs.existsSync(item.filePath)) await shell.trashItem(item.filePath);
-    library.remove(id);
-    send('library:changed');
+    const done = [];
+    try {
+      for (const i of [].concat(id)) {
+        const item = library.get(i);
+        if (!item) continue;
+        if (fs.existsSync(item.filePath)) await shell.trashItem(path.normalize(item.filePath));
+        library.remove(i);
+        done.push(i);
+      }
+    } finally {
+      forgetItems(done);
+      send('library:changed');
+    }
   });
   ipcMain.handle('library:update', (_e, id, patch) => {
     const item = library.update(id, patch);
@@ -543,8 +627,42 @@ function registerIpc() {
     return media.frameAt(ffmpeg, item.filePath, Number(t) || 0);
   });
   ipcMain.handle('library:removeMissing', () => {
-    library.removeMissing();
+    forgetItems(library.removeMissing());
     send('library:changed');
+  });
+
+  // Playlists
+  const changed = (result) => {
+    send('playlists:changed');
+    return result;
+  };
+  ipcMain.handle('playlists:list', () => playlists.list(inLibrary()));
+  ipcMain.handle('playlists:create', (_e, data) => {
+    const p = playlists.create(data);
+    playlists.applyRule(p.id, library.store.get());
+    return changed(playlists.get(p.id));
+  });
+  ipcMain.handle('playlists:update', (_e, id, patch) => {
+    const p = playlists.update(id, patch);
+    if (p && patch && 'rule' in patch) playlists.applyRule(id, library.store.get());
+    return changed(playlists.get(id));
+  });
+  ipcMain.handle('playlists:remove', (_e, id) => changed(playlists.remove(id)));
+  ipcMain.handle('playlists:add', (_e, id, itemIds) => changed(playlists.addItems(id, [].concat(itemIds).filter(inLibrary()))));
+  ipcMain.handle('playlists:removeItems', (_e, id, itemIds) => changed(playlists.removeItems(id, [].concat(itemIds))));
+  ipcMain.handle('playlists:reorder', (_e, id, itemIds) => changed(playlists.reorder(id, [].concat(itemIds))));
+  ipcMain.handle('playlists:export', async (_e, id) => {
+    const p = playlists.get(id);
+    if (!p) return null;
+    const items = p.itemIds.map((i) => library.get(i)).filter((i) => i && fs.existsSync(i.filePath));
+    const res = await dialog.showSaveDialog(win, {
+      title: 'Export playlist',
+      defaultPath: path.join(settings.get().downloadDir, `${p.name.replace(/[<>:"/\\|?*]/g, '_')}.m3u8`),
+      filters: [{ name: 'Playlist', extensions: ['m3u8'] }],
+    });
+    if (res.canceled || !res.filePath) return null;
+    fs.writeFileSync(res.filePath, toM3u(p.name, items));
+    return items.length;
   });
 }
 
@@ -578,6 +696,7 @@ function startApp() {
       settings.patch({ brandVersion: 2, ...(s.accent === '#6366f1' ? { accent: '#10b981' } : {}) });
     }
     library = new Library(path.join(dataDir, 'library.json'), path.join(dataDir, 'thumbs'));
+    playlists = new Playlists(path.join(dataDir, 'playlists.json'));
     stream.register(protocol, { lookup: (id) => library.get(id), ffmpegPath: () => engine.ffmpegPath(settings.get()) });
     // 1.3.1: browser cookies became opt-in for special cases only (they fail on most systems)
     if ((settings.get().brandVersion || 1) < 3) settings.patch({ brandVersion: 3, cookiesBrowser: 'none' });
@@ -600,7 +719,9 @@ function startApp() {
     registerIpc();
 
     if (!isMac) Menu.setApplicationMenu(null);
-    createWindow();
+    // The window waits briefly for the check, so a restart it needs happens before anything is on screen.
+    const checked = checkVideo().catch((err) => console.error('[video check]', err));
+    createWindow({ after: Promise.race([checked, new Promise((r) => setTimeout(r, 1500))]) });
     win.webContents.once('did-finish-load', () => {
       maybeAutoUpdateEngine();
       maybeCheckAppUpdate();
@@ -621,6 +742,7 @@ function startApp() {
     if (manager) manager.cancelAll();
     if (settings) settings.flush();
     if (library) library.flush();
+    if (playlists) playlists.flush();
   });
 }
 

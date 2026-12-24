@@ -91,9 +91,9 @@
   const QUALITIES = ['best', '1080', '720'];
   /** "Max graphics · 4K", and what a video really has when it's below 1080p. */
   const qualityLabel = (q, max) => {
-    const h = q === 'best' ? max : Math.min(Number(q), max || Infinity);
+    const h = q === 'best' ? Math.min(max || 0, 2160) : Math.min(Number(q), max || Infinity);
     const name = QUALITY_LABELS[q].split(' · ')[0];
-    return h ? `${name} · ${h >= 4000 ? '8K' : h >= 2000 ? '4K' : `${h}p`}` : QUALITY_LABELS[q];
+    return h ? `${name} · ${h >= 2000 ? '4K' : `${h}p`}` : QUALITY_LABELS[q];
   };
   const AUDIO_FORMATS = [['mp3', 'MP3'], ['m4a', 'M4A'], ['opus', 'Opus'], ['flac', 'FLAC'], ['wav', 'WAV']];
   const CONTAINERS = [['mp4', 'MP4'], ['mkv', 'MKV'], ['webm', 'WebM']];
@@ -2978,7 +2978,7 @@
       rows: [
         { key: 'downloadDir', label: 'Save files to', type: 'folder' },
         { key: 'mode', label: 'Default format', type: 'segmented', options: [['video', 'Video', 'film'], ['audio', 'Audio only', 'music']] },
-        { key: 'videoQuality', label: 'Video quality', desc: 'Max graphics is the best a video has, up to 4K and 8K, with big files. Fast is smaller and quicker.', type: 'segmented', options: [['best', 'Max graphics'], ['1080', 'Default (1080p)'], ['720', 'Fast (720p)']] },
+        { key: 'videoQuality', label: 'Video quality', desc: 'Max graphics is the best a video has, up to 4K, with bigger files. Fast is smaller and quicker.', type: 'segmented', options: [['best', 'Max graphics'], ['1080', 'Default (1080p)'], ['720', 'Fast (720p)']] },
         { key: 'autoMusic', label: 'Collect music by itself', desc: 'Songs and music videos go into a Music playlist, which is made with the first one.', type: 'toggle' },
         { key: 'videoContainer', label: 'Video container', desc: 'MP4 plays everywhere. MKV keeps original quality streams.', type: 'select', options: [['mp4', 'MP4 — most compatible'], ['mkv', 'MKV'], ['webm', 'WebM']] },
         { key: 'audioFormat', label: 'Audio format', type: 'select', options: [['mp3', 'MP3'], ['m4a', 'M4A (AAC)'], ['opus', 'Opus'], ['flac', 'FLAC (lossless container)'], ['wav', 'WAV']] },

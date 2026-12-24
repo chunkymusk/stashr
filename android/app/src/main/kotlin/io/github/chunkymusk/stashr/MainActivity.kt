@@ -7,7 +7,9 @@ import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings as PhoneSettings
 import android.util.Rational
+import android.view.OrientationEventListener
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -68,11 +70,13 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         App.visible = true
+        if (app.playerOpen) watchTurning(true)
         Downloads.pump()
     }
 
     override fun onStop() {
         App.visible = false
+        turnSensor.disable()
         // A video nobody can see stops, unless the user asked for background sound.
         if (!Store.settings.value.backgroundVideo && Store.item(PlayerHub.now.value.id)?.type == VIDEO && !isChangingConfigurations) PlayerHub.controller.value?.pause()
         super.onStop()
@@ -93,6 +97,25 @@ class MainActivity : ComponentActivity() {
     override fun onPictureInPictureModeChanged(inPip: Boolean, newConfig: Configuration) {
         super.onPictureInPictureModeChanged(inPip, newConfig)
         app.inPip = inPip
+    }
+
+    private val turning = Turning { sideways ->
+        val now = PlayerHub.now.value
+        val wideVideo = Store.item(now.id)?.type == VIDEO && now.aspect >= 1
+        val phone = resources.configuration.smallestScreenWidthDp < 600
+        val allowed = PhoneSettings.System.getInt(contentResolver, PhoneSettings.System.ACCELEROMETER_ROTATION, 0) == 1 // the phone's own Auto rotate switch
+        if (app.playerOpen && wideVideo && phone && allowed && !app.inPip) app.fullscreen = sideways
+    }
+    private val turnSensor by lazy {
+        object : OrientationEventListener(this) {
+            override fun onOrientationChanged(degrees: Int) = turning.angle(degrees)
+        }
+    }
+
+    /** Listens to the sensor only while the player is open. */
+    fun watchTurning(on: Boolean) {
+        turning.reset()
+        if (on && turnSensor.canDetectOrientation()) turnSensor.enable() else turnSensor.disable()
     }
 
     /** Full screen turns wide videos sideways and hides the bars. */
@@ -119,6 +142,7 @@ private fun MainActivity.Root(app: AppState) {
     val jobs by Store.jobs.flow.collectAsState()
     val full = app.playerOpen && app.fullscreen && Store.item(now.id)?.type == VIDEO
     LaunchedEffect(full) { applyFullscreen(full) }
+    LaunchedEffect(app.playerOpen) { watchTurning(app.playerOpen) }
     LaunchedEffect(error) { error?.let { PlayerHub.error.value = null; app.say(it) } }
     LaunchedEffect(now.queue.isEmpty()) { if (now.queue.isEmpty() && now.id == null && app.playerOpen) { kotlinx.coroutines.delay(4000); app.playerOpen = false; app.fullscreen = false } }
 

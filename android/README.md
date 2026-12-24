@@ -24,6 +24,7 @@ For Android 8 and newer, on practically every phone made since 2017.
 - **Quality:** Max graphics (the best there is), Default (1080p) or Fast (720p).
 - **Hold an item** in the library to select several.
 - **Drag the handle** at the end of a row to reorder a playlist.
+- **Turn your phone** sideways for full screen, and back for the normal player.
 - **Double tap** the left or right side of a video to skip.
 - Downloads continue in the background and pick up where they stopped.
 

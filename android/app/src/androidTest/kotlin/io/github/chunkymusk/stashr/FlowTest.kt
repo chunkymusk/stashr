@@ -137,6 +137,14 @@ class FlowTest {
         shot("14-fullscreen")
         device.pressBack()
         until("upright again", 15) { device.displayWidth < device.displayHeight }
+        // Turning the phone does the same. emulator-test.sh moves the emulator's sensor when it sees this file.
+        fun turn(how: String) = device.executeShellCommand("touch /data/local/tmp/turn-$how")
+        device.executeShellCommand("settings put system accelerometer_rotation 1")
+        turn("sideways")
+        until("full screen by turning", 20) { device.displayWidth > device.displayHeight && !device.hasObject(By.res("player")) }
+        shot("16-turned")
+        turn("upright")
+        until("back by turning", 20) { device.displayWidth < device.displayHeight && device.hasObject(By.res("player")) }
         see(By.res("toggle")).click()
         until("paused", 10) { !PlayerHub.now.value.playing }
         device.pressBack()

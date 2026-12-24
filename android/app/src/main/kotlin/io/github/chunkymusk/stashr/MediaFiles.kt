@@ -129,7 +129,8 @@ object MediaFiles {
         val r = MediaMetadataRetriever()
         try {
             r.setDataSource(file.path)
-            r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toInt() ?: 0
+            val h = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toInt() ?: 0
+            minOf(h, r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toInt() ?: h)
         } finally {
             r.release()
         }

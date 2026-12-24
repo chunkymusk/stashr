@@ -19,6 +19,10 @@ const RELEASE_ASSET = {
 
 // What the quality choices mean: "best" is Max graphics, 1080 is Default, 720 is Fast.
 const QUALITY_LADDER = [1080, 720];
+const MAX_HEIGHT = 2160; // Max graphics stops at 4K
+
+/** The number people mean by "1080p": the short side of the picture. */
+const shortSide = (f) => (f.width && f.height ? Math.min(f.width, f.height) : f.height || 0);
 
 /*
  * Lookup results are kept on disk for a while so the download can start from them
@@ -70,8 +74,10 @@ function cachedInfoFile(url) {
  * so the size in the quality menu is the size of what actually gets downloaded.
  */
 function videoSpec(quality) {
-  const q = parseInt(quality, 10);
-  return Number.isFinite(q) ? `bv*[height<=${q}]+ba/b[height<=${q}]/bv*+ba/b` : 'bv*+ba/b';
+  const q = parseInt(quality, 10) || MAX_HEIGHT;
+  // Tall videos (Shorts, TikTok) are 1080 wide and 1920 high: "1080p" is about the short side.
+  const fit = [`[aspect_ratio>=1][height<=${q}]`, `[aspect_ratio<1][width<=${q}]`, `[height<=${q}]`];
+  return [...fit.map((f) => `bv*${f}+ba`), ...fit.map((f) => `b${f}`), 'bv*+ba', 'b'].join('/');
 }
 
 function videoSort(settings, container) {
@@ -362,11 +368,11 @@ function estimateSizes(formats = [], duration = 0, settings = {}) {
 
   const table = (audio) => {
     const out = {};
-    for (const h of [Infinity, ...QUALITY_LADDER]) {
-      const v = videos.filter((f) => f.height <= h).sort((a, b) => b.height - a.height || (b.tbr || 0) - (a.tbr || 0))[0];
+    for (const h of [MAX_HEIGHT, ...QUALITY_LADDER]) {
+      const v = videos.filter((f) => shortSide(f) <= h).sort((a, b) => shortSide(b) - shortSide(a) || (b.tbr || 0) - (a.tbr || 0))[0];
       const vs = guess(v);
       const bytes = vs ? vs + (v.acodec && v.acodec !== 'none' ? 0 : guess(audio)) : 0;
-      out[h === Infinity ? 'best' : String(h)] = bytes ? { bytes: Math.round(bytes), exact: false } : null;
+      out[h === MAX_HEIGHT ? 'best' : String(h)] = bytes ? { bytes: Math.round(bytes), exact: false } : null;
     }
     return out;
   };
@@ -449,8 +455,8 @@ function normalizeInfo(info, sourceUrl, settings = {}) {
   }
 
   const formats = info.formats || [];
-  const heights = [...new Set(formats.filter((f) => f.vcodec && f.vcodec !== 'none' && f.height).map((f) => f.height))];
-  const maxHeight = heights.length ? Math.max(...heights) : info.height || 0;
+  const heights = [...new Set(formats.filter((f) => f.vcodec && f.vcodec !== 'none' && f.height).map(shortSide))];
+  const maxHeight = heights.length ? Math.max(...heights) : shortSide(info);
   const hasVideo = maxHeight > 0 || formats.some((f) => f.vcodec && f.vcodec !== 'none');
   return {
     type: 'video',
@@ -619,7 +625,7 @@ function downloadArgs(job, settings, strategy = {}) {
     const container = job.container || 'mp4';
     if (simple) {
       a.push('-f', 'bv*+ba/b/bv*/w');
-      if (job.quality && job.quality !== 'best') a.push('-S', `res:${job.quality}`);
+      a.push('-S', `res:${parseInt(job.quality, 10) || MAX_HEIGHT}`);
     } else {
       a.push('-f', videoSpec(job.quality), '-S', videoSort(settings, container));
     }

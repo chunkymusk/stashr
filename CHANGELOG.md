@@ -10,7 +10,7 @@ The big one: playlists, a player that keeps going while you browse, far more way
   however the channel spells its name. What you already have is added right away.
 - **Music collects itself.** Stashr recognises songs and music videos and puts them in a Music playlist. Don't want it? Delete the
   playlist or turn it off in Settings.
-- **Simple quality choice:** Max graphics, Default (1080p) or Fast (720p), instead of a list of resolutions.
+- **Simple quality choice:** Max graphics (up to 4K), Default (1080p) or Fast (720p), instead of a list of resolutions.
 - **Add to playlist while downloading.** Pick or create a playlist next to the quality. A whole web playlist can become one of yours.
 - **Mini player.** Go back while something plays and it continues in the corner.
 - **Up next.** See and jump around the play queue, with shuffle, repeat and "Play next". Playlists continue by themselves.
@@ -33,6 +33,7 @@ The big one: playlists, a player that keeps going while you browse, far more way
 - **Downloading a second quality of the same video gave you the first file again.** Each quality now gets its own file.
 - **Fewer "graphics driver" errors on Windows.** On first launch Stashr plays a tiny hidden test clip, and if the graphics
   chip can't decode it, switches to a setup that can. You no longer have to do that by hand.
+- **Shorts, TikToks and other tall videos came out blurry.** "1080p" gave 608 × 1080; now it gives the full 1080 × 1920.
 - A dead link now says so (404) instead of blaming your internet connection.
 - Downloading a video again keeps its star, watched mark and place in playlists.
 

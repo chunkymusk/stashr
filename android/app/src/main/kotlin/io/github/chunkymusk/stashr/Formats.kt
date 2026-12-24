@@ -36,15 +36,18 @@ object Formats {
     fun qualityLabel(quality: String, max: Int = 0): String {
         val wanted = quality.toIntOrNull()
         val name = when (quality) { "best" -> "Max graphics"; "1080" -> "Default"; else -> "Fast" }
-        val h = if (max <= 0) wanted ?: 0 else minOf(wanted ?: max, max)
-        return if (h <= 0) name else "$name · " + if (h >= 4000) "8K" else if (h >= 2000) "4K" else "${h}p"
+        val h = if (max <= 0) wanted ?: 0 else minOf(wanted ?: MAX_HEIGHT, max)
+        return if (h <= 0) name else "$name · " + if (h >= 2000) "4K" else "${h}p"
     }
     val AUDIO_FORMATS = listOf("mp3", "m4a", "opus", "flac")
+    const val MAX_HEIGHT = 2160 // Max graphics stops at 4K
     private val json = Json { ignoreUnknownKeys = true }
 
     fun videoSpec(quality: String): String {
-        val q = quality.toIntOrNull() ?: return "bv*+ba/b"
-        return "bv*[height<=$q]+ba/b[height<=$q]/bv*+ba/b"
+        val q = quality.toIntOrNull() ?: MAX_HEIGHT
+        // Tall videos (Shorts, TikTok) are 1080 wide and 1920 high: "1080p" is about the short side.
+        val fit = listOf("[aspect_ratio>=1][height<=$q]", "[aspect_ratio<1][width<=$q]", "[height<=$q]")
+        return (fit.map { "bv*$it+ba" } + fit.map { "b$it" } + listOf("bv*+ba", "b")).joinToString("/")
     }
 
     /** "Compatible" prefers H.264, which every phone can play; "efficient" keeps the smaller AV1/VP9. */
@@ -90,8 +93,8 @@ object Formats {
             )
         }
         val formats = info.objects("formats")
-        val heights = formats.filter(::hasVideo).map { it.num("height").toInt() }.filter { it > 0 }
-        val max = heights.maxOrNull() ?: info.num("height").toInt()
+        val heights = formats.filter(::hasVideo).map { shortSide(it).toInt() }.filter { it > 0 }
+        val max = heights.maxOrNull() ?: shortSide(info).toInt()
         return Lookup(
             url = info.str("webpage_url").ifEmpty { sourceUrl },
             title = info.str("title").ifEmpty { "Untitled" },
@@ -104,6 +107,9 @@ object Formats {
             sizes = sizes(formats, info.num("duration"), settings),
         )
     }
+
+    /** The number people mean by "1080p": the short side of the picture. */
+    private fun shortSide(f: JsonObject): Double = f.num("width").let { w -> if (w > 0) minOf(w, f.num("height")) else f.num("height") }
 
     private fun hasVideo(f: JsonObject) = f.str("vcodec") != "none"
     private fun hasAudio(f: JsonObject) = f.str("acodec") != "none"
@@ -121,10 +127,10 @@ object Formats {
         val audios = formats.filter { hasAudio(it) && it.str("vcodec") == "none" }
         val m4a = audios.lastOrNull { it.str("ext") == "m4a" } ?: audios.lastOrNull()
         for (key in QUALITIES) {
-            val limit = key.toIntOrNull() ?: Int.MAX_VALUE
-            val fitting = videos.filter { it.num("height") <= limit }
-            val top = fitting.maxOfOrNull { it.num("height") } ?: continue
-            val atTop = fitting.filter { it.num("height") == top }
+            val limit = key.toIntOrNull() ?: MAX_HEIGHT
+            val fitting = videos.filter { shortSide(it) <= limit }
+            val top = fitting.maxOfOrNull { shortSide(it) } ?: continue
+            val atTop = fitting.filter { shortSide(it) == top }
             val pick = atTop.lastOrNull { settings.codec != "efficient" && it.str("vcodec").startsWith("avc") } ?: atTop.last()
             val bytes = sizeOf(pick, duration) + if (hasAudio(pick)) 0 else sizeOf(m4a, duration)
             if (bytes > 0) out[key] = bytes
@@ -142,7 +148,7 @@ object Formats {
 
     fun parseResult(line: String): Result {
         val o = runCatching { json.parseToJsonElement(line).jsonObject }.getOrNull() ?: return Result()
-        return Result(o.str("filepath"), o.str("title"), uploaderOf(o), o.num("duration"), o.num("height").toInt(), o.str("webpage_url"), (o["categories"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull })
+        return Result(o.str("filepath"), o.str("title"), uploaderOf(o), o.num("duration"), shortSide(o).toInt(), o.str("webpage_url"), (o["categories"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull })
     }
 
     /** Pulls the first link out of shared text such as "Look at this! https://…". */

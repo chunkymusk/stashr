@@ -59,7 +59,28 @@ class CoreTest {
         assertEquals(listOf("s", "t"), Rules.place(made, item("t").copy(music = true), emptyList()).single().itemIds)
     }
 
+    @Test fun `only really turning the phone counts`() {
+        val seen = mutableListOf<Boolean>()
+        val t = Turning { seen += it }
+        listOf(0, 10, 40, -1, 355).forEach(t::angle)
+        assertEquals("held upright", emptyList<Boolean>(), seen)
+        listOf(45, 88, 95, 130, 45, 270).forEach(t::angle)
+        assertEquals("turned once", listOf(true), seen)
+        listOf(320, 350, 5).forEach(t::angle)
+        assertEquals(listOf(true, false), seen)
+    }
+
+    @Test fun `tall videos count by their short side`() {
+        val short = Formats.parse("""{"title":"S","duration":10,"formats":[
+            {"width":608,"height":1080,"vcodec":"avc1","acodec":"none","filesize":100},
+            {"width":1080,"height":1920,"vcodec":"avc1","acodec":"none","filesize":300}]}""", "u", Settings())
+        assertEquals(1080, short.maxHeight)
+        assertEquals(300L, short.sizes["1080"])
+        assertEquals(100L, short.sizes["720"])
+    }
+
     @Test fun `quality labels`() {
+        assertEquals("Max graphics · 4K", Formats.qualityLabel("best", 4320))
         assertEquals("Max graphics · 4K", Formats.qualityLabel("best", 2160))
         assertEquals("Max graphics", Formats.qualityLabel("best"))
         assertEquals("Default · 1080p", Formats.qualityLabel("1080", 2160))

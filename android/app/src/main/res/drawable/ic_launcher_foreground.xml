@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The desktop icon (1024 units wide) drawn inside the adaptive icon's safe zone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="1024" android:viewportHeight="1024">
+    <group android:pivotX="512" android:pivotY="512" android:scaleX="0.68" android:scaleY="0.68">
+        <group android:pivotX="506" android:pivotY="320" android:rotation="-8">
+            <path android:fillColor="#FBB637" android:pathData="M362,185h288a68,68 0 0 1 68,68v200h-424v-200a68,68 0 0 1 68,-68z" />
+            <path android:fillColor="#0C5B47" android:strokeColor="#0C5B47" android:strokeWidth="44" android:strokeLineJoin="round" android:pathData="M456,280L564,342L456,404z" />
+        </group>
+        <path android:fillColor="#F7FCFA" android:pathData="M208,428H816V598C816,745 697,864 550,864H474C327,864 208,745 208,598z" />
+        <path android:strokeColor="#0C5B47" android:strokeWidth="52" android:strokeLineCap="round" android:pathData="M380,600Q512,708 644,600" />
+    </group>
+</vector>

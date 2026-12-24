@@ -1,0 +1,132 @@
+package io.github.chunkymusk.stashr.ui
+
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.core.content.ContextCompat
+import io.github.chunkymusk.stashr.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job as Task
+import kotlinx.coroutines.launch
+
+/** What the screens share while the app is open. */
+class AppState(val scope: CoroutineScope) {
+    val snackbar = SnackbarHostState()
+    var tab by mutableStateOf(Store.settings.value.startTab)
+    var openPlaylist by mutableStateOf<String?>(null)
+    var playerOpen by mutableStateOf(false)
+    var fullscreen by mutableStateOf(false)
+    var inPip by mutableStateOf(false)
+
+    var url by mutableStateOf("")
+    var finding by mutableStateOf(false)
+    var findError by mutableStateOf<String?>(null)
+    var found by mutableStateOf<Lookup?>(null)
+
+    var selection by mutableStateOf(setOf<String>())
+    var pickPlaylistFor by mutableStateOf<Set<String>?>(null)
+    var editPlaylist by mutableStateOf<EditPlaylist?>(null)
+    var deletePlaylist by mutableStateOf<Playlist?>(null)
+    var renaming by mutableStateOf<Item?>(null)
+    var deleting by mutableStateOf<Set<String>?>(null)
+
+    /** Asks Android for a permission; set by the activity. */
+    var ask: (String, (Boolean) -> Unit) -> Unit = { _, done -> done(false) }
+    private var lookup: Task? = null
+
+    fun say(text: String) {
+        scope.launch {
+            snackbar.currentSnackbarData?.dismiss()
+            snackbar.showSnackbar(text)
+        }
+    }
+
+    fun guard(action: () -> Unit) = runCatching(action).onFailure { say("That didn’t work. The file may be gone.") }.let { }
+
+    fun browse(ctx: Context, url: String) = runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }.onFailure { say("No app can open this link") }.let { }
+
+    fun find(text: String) {
+        val link = Formats.firstUrl(text) ?: text.trim().takeIf { Regex("^[\\w-]+(\\.[\\w-]+)+/\\S+$").matches(it) }?.let { "https://$it" }
+        if (link == null) {
+            findError = "That doesn’t look like a link."
+            return
+        }
+        lookup?.cancel()
+        finding = true
+        findError = null
+        lookup = scope.launch {
+            try {
+                found = Engine.lookup(link)
+                finding = false
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                findError = e.message ?: "Something went wrong. Try again."
+                finding = false
+            }
+        }
+    }
+
+    fun stopFinding() {
+        lookup?.cancel()
+        finding = false
+    }
+
+    fun shared(text: String?) {
+        val link = Formats.firstUrl(text) ?: return say("There was no link in what you shared")
+        tab = "download"
+        playerOpen = false
+        fullscreen = false
+        found = null
+        url = link
+        find(link)
+    }
+
+    fun play(ctx: Context, items: List<Item>, start: Item? = null, shuffle: Boolean = false, open: Boolean = true) {
+        if (start != null && !MediaFiles.exists(ctx, start.uri)) return say("This file is no longer on your phone")
+        PlayerHub.play(ctx, items, start, shuffle)
+        playerOpen = open
+    }
+
+    /** Asks for what saving and progress notifications need, then goes ahead. */
+    fun beforeSaving(ctx: Context, action: () -> Unit) {
+        fun missing(p: String) = ContextCompat.checkSelfPermission(ctx, p) != PackageManager.PERMISSION_GRANTED
+        when {
+            Build.VERSION.SDK_INT < 29 && missing(Manifest.permission.WRITE_EXTERNAL_STORAGE) ->
+                ask(Manifest.permission.WRITE_EXTERNAL_STORAGE) { ok -> if (ok) action() else say("Stashr needs storage access to save downloads") }
+            // Downloads work without notifications too, so a "no" is fine.
+            Build.VERSION.SDK_INT >= 33 && missing(Manifest.permission.POST_NOTIFICATIONS) -> ask(Manifest.permission.POST_NOTIFICATIONS) { action() }
+            else -> action()
+        }
+    }
+
+    fun delete(ctx: Context, ids: Set<String>) {
+        val items = Store.library.value.filter { it.id in ids }
+        PlayerHub.forget(ids)
+        Store.forget(ids)
+        selection = emptySet()
+        Store.scope.launch { items.forEach { MediaFiles.delete(ctx, it.uri) } }
+        say(if (items.size == 1) "Deleted" else "Deleted ${items.size} files")
+    }
+
+    /** Handles the back gesture. Returns false when there is nothing left to close. */
+    val canGoBack get() = fullscreen || playerOpen || selection.isNotEmpty() || openPlaylist != null || tab != Store.settings.value.startTab
+
+    fun back() {
+        when {
+            fullscreen -> fullscreen = false
+            playerOpen -> playerOpen = false
+            selection.isNotEmpty() -> selection = emptySet()
+            tab == "playlists" && openPlaylist != null -> openPlaylist = null
+            else -> { openPlaylist = null; tab = Store.settings.value.startTab }
+        }
+    }
+}

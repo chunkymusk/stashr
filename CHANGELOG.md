@@ -16,7 +16,9 @@ The big one: playlists, a player that keeps going while you browse, far more way
 - **Seven looks**, corner styles, text styles, interface size, icons-only sidebar, start page, skip length, and switches for
   the labels and rows on the library page. Settings now has sections and a search box.
 - **Update now** on Windows: downloads, checks and installs the new version, then reopens. One-line update commands for Windows and Mac.
-- **Android app** (first version).
+- **Android app** for Android 8 and newer: share a link to Stashr from any app, video or audio in the quality you pick, playlists that
+  fill themselves, background downloads that pick up where they stopped, a player with small window and background sound, and the same looks.
+  See [`android/`](android/README.md).
 
 ### Faster and more exact
 - Downloads start sooner: the lookup you just did is reused instead of asking the site a second time.
@@ -28,6 +30,7 @@ The big one: playlists, a player that keeps going while you browse, far more way
 - **Downloading a second quality of the same video gave you the first file again.** Each quality now gets its own file.
 - **Fewer "graphics driver" errors on Windows.** On first launch Stashr plays a tiny hidden test clip, and if the graphics
   chip can't decode it, switches to a setup that can. You no longer have to do that by hand.
+- A dead link now says so (404) instead of blaming your internet connection.
 - Downloading a video again keeps its star, watched mark and place in playlists.
 
 ### Changed

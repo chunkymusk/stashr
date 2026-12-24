@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.os.Build
 import android.os.Bundle
 import android.util.Rational
 import androidx.activity.ComponentActivity
@@ -13,6 +14,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Settings
@@ -133,6 +135,8 @@ private fun MainActivity.Root(app: AppState) {
     val rail = config.screenWidthDp >= 600
 
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).testable()) {
+        // Android 8 always gives focus to the first thing that takes it. This keeps that from being a text field, which would open the keyboard.
+        if (Build.VERSION.SDK_INT < 28) Spacer(Modifier.size(1.dp).focusable())
         Row {
             if (rail && !app.playerOpen) NavigationRail(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
                 tabs.forEach { t -> NavigationRailItem(app.tab == t.key, { go(t) }, { icon(t) }, Modifier.testTag("tab-${t.key}"), label = { Text(t.label) }) }

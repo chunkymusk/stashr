@@ -127,6 +127,14 @@ class FlowTest {
         shot("07-mini-player")
         assertTrue("still playing", PlayerHub.now.value.playing)
         see(By.res("mini")).click()
+        see(By.res("toggle"))
+        val full = By.desc("Full screen")
+        if (!device.hasObject(full)) device.click(device.displayWidth / 2, device.displayHeight / 8) // brings the buttons back
+        see(full).click()
+        until("sideways", 15) { device.displayWidth > device.displayHeight }
+        shot("14-fullscreen")
+        device.pressBack()
+        until("upright again", 15) { device.displayWidth < device.displayHeight }
         see(By.res("toggle")).click()
         until("paused", 10) { !PlayerHub.now.value.playing }
         device.pressBack()

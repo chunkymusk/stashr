@@ -1,5 +1,6 @@
 package io.github.chunkymusk.stashr.ui
 
+import android.os.Build
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.compose.ui.platform.LocalContext
@@ -84,7 +85,9 @@ fun StashrTheme(settings: Settings, content: @Composable () -> Unit) {
     LaunchedEffect(dark) {
         val style = if (dark) SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         else SystemBarStyle.light(android.graphics.Color.TRANSPARENT, 0x40000000)
-        activity?.enableEdgeToEdge(style, style)
+        // Older versions can't be trusted to draw dark buttons, so theirs stay white on a gray strip.
+        val buttons = if (Build.VERSION.SDK_INT < 29) SystemBarStyle.dark(0x801B1B1B.toInt()) else style
+        activity?.enableEdgeToEdge(style, buttons)
     }
     val density = LocalDensity.current
     CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale * settings.textScale / 100f)) {

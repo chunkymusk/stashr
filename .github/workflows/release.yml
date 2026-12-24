@@ -31,6 +31,14 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Create the release first
+        # electron-builder uploads several files at once, and each upload could create a release of its own
+        if: github.ref_type == 'tag'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "${TAG#v}" --notes "Stashr ${TAG#v}"
       - name: Build and publish
         run: npx electron-builder --win --publish always
         env:

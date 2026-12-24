@@ -1,0 +1,42 @@
+# Repairs a version whose files ended up in two releases: moves everything into the one with latest.yml.
+name: One release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Version tag, like v2.0.0
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  merge:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      TAG: ${{ inputs.tag }}
+      REPO: ${{ github.repository }}
+    steps:
+      - shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/$REPO/releases?per_page=50" | jq --arg t "$TAG" '[.[] | select(.tag_name == $t)]' > all.json
+          keep=$(jq -r '[.[] | select(any(.assets[]; .name == "latest.yml"))][0].id // empty' all.json)
+          test -n "$keep" || { echo "No release with latest.yml for $TAG"; exit 1; }
+          for id in $(jq -r --argjson k "$keep" '.[] | select(.id != $k) | .id' all.json); do
+            jq -r --argjson i "$id" '.[] | select(.id == $i) | .assets[] | "\(.id) \(.name) \(.digest)"' all.json > assets.txt
+            while read -r asset name digest; do
+              gh api -H 'Accept: application/octet-stream' "repos/$REPO/releases/assets/$asset" > "$name" < /dev/null
+              test "sha256:$(sha256sum "$name" | cut -d' ' -f1)" = "$digest"
+              there=$(gh api "repos/$REPO/releases/$keep/assets?per_page=100" --jq ".[] | select(.name == \"$name\") | .digest" < /dev/null)
+              if [ -z "$there" ]; then
+                there=$(curl -sSf -X POST -H "Authorization: Bearer $GH_TOKEN" -H 'Content-Type: application/octet-stream' \
+                  --data-binary "@$name" "https://uploads.github.com/repos/$REPO/releases/$keep/assets?name=$name" | jq -r .digest)
+              fi
+              test "$there" = "$digest" || { echo "$name differs"; exit 1; }
+              echo "$name is in the release"
+            done < assets.txt
+            gh api -X DELETE "repos/$REPO/releases/$id" # only reached when every file above matched
+          done

@@ -145,7 +145,12 @@ object Downloads {
             pageUrl = result.pageUrl.ifEmpty { job.url },
             uri = uri.toString(), type = job.type, label = label, size = size, duration = duration,
             thumb = if (hasThumb) thumb.path else job.thumb, addedAt = System.currentTimeMillis(),
+            music = Rules.isMusic(result.title.ifEmpty { job.title }, result.uploader.ifEmpty { job.uploader }, result.pageUrl.ifEmpty { job.url }, result.categories),
         )
+        if (item.music && Store.settings.value.autoMusic) {
+            val id = UUID.randomUUID().toString()
+            Store.playlists.update { Rules.withMusic(it, Store.library.value, id, item.addedAt) }
+        }
         Store.library.update { listOf(item) + it }
         Store.playlists.update { Rules.place(it, item, job.playlistIds) }
         Store.editJob(job.id) { it.copy(status = Status.DONE, title = item.title, thumb = item.thumb, uploader = item.uploader) }

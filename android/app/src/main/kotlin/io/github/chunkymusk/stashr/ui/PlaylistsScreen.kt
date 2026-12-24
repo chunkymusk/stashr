@@ -130,7 +130,7 @@ private fun PlaylistPage(p: Playlist, items: List<Item>, app: AppState) {
                         Column(Modifier.padding(start = 16.dp)) {
                             Text(p.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             Text(length(items), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            if (p.rule.enabled) Text("Fills itself with: ${p.rule.words.joinToString(", ")}", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            if (p.rule.enabled) Text("Fills itself with: ${(listOfNotNull("music".takeIf { p.rule.music }) + p.rule.words).joinToString(", ")}", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
                     }
                     Spacer(Modifier.height(14.dp))

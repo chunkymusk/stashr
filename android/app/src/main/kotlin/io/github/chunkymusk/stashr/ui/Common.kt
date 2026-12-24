@@ -205,11 +205,12 @@ fun PlaylistDialog(edit: EditPlaylist, onClose: () -> Unit) {
     var color by remember { mutableStateOf(p?.color.orEmpty()) }
     var auto by remember { mutableStateOf(p?.rule?.enabled ?: false) }
     var words by remember { mutableStateOf(p?.rule?.words?.joinToString(", ").orEmpty()) }
+    var music by remember { mutableStateOf(p?.rule?.music ?: false) }
     var where by remember { mutableStateOf(p?.rule?.where ?: "any") }
     var type by remember { mutableStateOf(p?.rule?.type ?: "any") }
     val library by Store.library.flow.collectAsState()
     val parsed = Rules.parseWords(words)
-    val rule = Rule(auto && parsed.isNotEmpty(), parsed, where, type)
+    val rule = Rule(auto && (parsed.isNotEmpty() || music), music, parsed, where, type)
     AlertDialog(
         modifier = Modifier.testable(),
         onDismissRequest = onClose,
@@ -226,11 +227,15 @@ fun PlaylistDialog(edit: EditPlaylist, onClose: () -> Unit) {
                     Switch(auto, { auto = it }, Modifier.testTag("playlist-auto"))
                 }
                 if (auto) {
+                    Row(Modifier.fillMaxWidth().clickable { music = !music }.heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(music, null, Modifier.padding(end = 12.dp))
+                        Text("All music: songs and music videos")
+                    }
                     OutlinedTextField(
                         words, { words = it }, label = { Text("Words") }, placeholder = { Text("caseoh") }, modifier = Modifier.fillMaxWidth().testTag("playlist-words"),
                         supportingText = {
                             val n = library.count { Rules.matches(rule, it) }
-                            Text(if (parsed.isEmpty()) "Separate several with commas" else "$n in your library match now")
+                            Text(if (parsed.isEmpty() && !music) "Separate several with commas" else "$n in your library match now")
                         },
                     )
                     Choices(listOf("any" to "Channel or title", "channel" to "Channel", "title" to "Title"), where) { where = it }

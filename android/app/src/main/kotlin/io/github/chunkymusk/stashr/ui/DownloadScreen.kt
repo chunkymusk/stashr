@@ -145,10 +145,7 @@ fun DownloadSheet(found: Lookup, app: AppState) {
     val ctx = LocalContext.current
     val settings by Store.settings.flow.collectAsState()
     var type by remember { mutableStateOf(if (found.hasVideo) settings.type else AUDIO) }
-    val keys = if (found.isList) listOf("best") + Formats.LADDER.map { "$it" } else listOf("best") + found.qualities.map { "$it" }
-    var quality by remember {
-        mutableStateOf(if (settings.quality in keys) settings.quality else keys.drop(1).firstOrNull { it.toInt() <= (settings.quality.toIntOrNull() ?: 9999) } ?: "best")
-    }
+    var quality by remember { mutableStateOf(settings.quality) }
     var audio by remember { mutableStateOf(settings.audioFormat) }
     var playlists by remember { mutableStateOf(setOf<String>()) }
     var picked by remember { mutableStateOf(found.entries.indices.toSet()) }
@@ -179,7 +176,7 @@ fun DownloadSheet(found: Lookup, app: AppState) {
                 }
                 item {
                     fun size(key: String) = found.sizes[key]?.let { "  ~${bytes(it)}" }.orEmpty()
-                    if (type == VIDEO) Choices(keys.map { k -> k to (if (k == "best") "Best" else "${k}p") + size(k) }, quality) { quality = it }
+                    if (type == VIDEO) Choices(Formats.QUALITIES.map { k -> k to Formats.qualityLabel(k, found.maxHeight) + size(k) }, quality) { quality = it }
                     else Choices(Formats.AUDIO_FORMATS.map { it to it.uppercase() + size(it) }, audio) { audio = it }
                 }
                 item {
@@ -208,7 +205,7 @@ fun DownloadSheet(found: Lookup, app: AppState) {
                     val jobs = if (found.isList) found.entries.filterIndexed { i, _ -> i in picked }.map { Downloads.newJob(it.url, it.title, it.uploader, it.thumb, type, quality, audio, ids) }
                     else listOf(Downloads.newJob(found.url, found.title, found.uploader, found.thumb, type, quality, audio, ids))
                     // The last choice is remembered for next time.
-                    Store.settings.update { it.copy(type = if (found.hasVideo) type else it.type, quality = if (type == VIDEO && !found.isList) quality else it.quality, audioFormat = if (type == AUDIO) audio else it.audioFormat) }
+                    Store.settings.update { it.copy(type = if (found.hasVideo) type else it.type, quality = if (type == VIDEO) quality else it.quality, audioFormat = if (type == AUDIO) audio else it.audioFormat) }
                     app.url = ""
                     app.found = null
                     app.beforeSaving(ctx) { Downloads.add(jobs) }

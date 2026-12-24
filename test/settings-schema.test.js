@@ -79,3 +79,8 @@ test('every setting the window can show is validated, and every default passes i
   assert.deepEqual(problems, []);
   for (const k of Object.keys(RULES)) assert.deepEqual(clean[k], defaults[k], k);
 });
+
+test('old resolutions become one of the three quality choices', () => {
+  const { modernQuality } = require('../src/main/settings-schema');
+  assert.deepEqual(['best', '2160', '1440', '1080', '720', '480', '360', undefined].map(modernQuality), ['best', 'best', 'best', '1080', '720', '720', '720', '1080']);
+});

@@ -20,6 +20,7 @@ data class Item(
     val lastPlayed: Long = 0,
     val watched: Boolean = false,
     val starred: Boolean = false,
+    val music: Boolean = false,
 )
 
 const val VIDEO = "video"
@@ -29,6 +30,7 @@ const val AUDIO = "audio"
 @Serializable
 data class Rule(
     val enabled: Boolean = false,
+    val music: Boolean = false, // all music, by itself
     val words: List<String> = emptyList(),
     val where: String = "any",
     val type: String = "any",
@@ -82,6 +84,7 @@ data class Settings(
     val quality: String = "1080",
     val codec: String = "compatible", // compatible (H.264) | efficient (AV1/VP9)
     val audioFormat: String = "mp3",
+    val autoMusic: Boolean = true,
     val audioCover: Boolean = true,
     val saveTo: String = "downloads", // downloads | media
     val parallel: Int = 2,

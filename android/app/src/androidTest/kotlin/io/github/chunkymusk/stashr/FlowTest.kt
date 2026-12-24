@@ -162,6 +162,17 @@ class FlowTest {
         assertTrue("$found", found.values.all { it in 18.0..22.0 })
     }
 
+    @Test fun e_z_musicCollectsItself() {
+        launch()
+        val song = job("Song%20(Official%20Audio).mp4", AUDIO, "m4a")
+        Downloads.add(listOf(song))
+        assertTrue(finish(song).music)
+        assertEquals(listOf(song.id), Store.playlists.value.first { it.name == "Music" }.itemIds)
+        see(By.res("tab-playlists")).click()
+        see(By.text("Music"))
+        shot("15-music")
+    }
+
     @Test fun f_pauseResumeAndCancel() {
         launch()
         Store.settings.update { it.copy(rateLimit = "300K") }
@@ -222,7 +233,7 @@ class FlowTest {
         assertTrue(report, report.contains("yt_dlp_ejs"))
         // YouTube often refuses data-centre addresses, so this only reports what happened.
         val yt = runCatching { Engine.lookup("https://www.youtube.com/watch?v=jNQXAC9IVRw") }
-        Log.i("StashrTest", "youtube: ${yt.map { "${it.title} ${it.qualities} ${it.sizes}" }.getOrElse { it.message ?: "" }}")
+        Log.i("StashrTest", "youtube: ${yt.map { "${it.title} ${it.maxHeight} ${it.sizes}" }.getOrElse { it.message ?: "" }}")
         Unit
     }
 
@@ -233,7 +244,7 @@ class FlowTest {
         see(By.descContains("More options for")).click()
         see(By.text("Delete")).click()
         see(By.res("confirm")).click()
-        until("one less", 10) { Store.library.value.size < 5 }
+        until("one less", 10) { Store.library.value.size < 6 }
         assertFalse(Store.library.value.isEmpty() && MediaFiles.exists(ctx, item.uri))
         val left = Store.library.value.map { it.id }.toSet()
         until("no playlist points at it", 10) { Store.playlists.value.all { p -> p.itemIds.all { it in left } } }

@@ -92,21 +92,28 @@ object Store {
         playlists.update { list -> list.map { p -> p.copy(itemIds = p.itemIds.filter { it !in ids }) } }
     }
 
+    /** Whoever deletes or switches off the music playlist doesn't want it back with the next song. */
+    private fun keepMusicChoice(change: () -> Unit) {
+        val had = Rules.hasMusic(playlists.value)
+        change()
+        if (had && !Rules.hasMusic(playlists.value)) settings.update { it.copy(autoMusic = false) }
+    }
+
     fun savePlaylist(id: String?, name: String, color: String, rule: Rule, itemIds: List<String> = emptyList()): String {
         val key = id ?: UUID.randomUUID().toString()
         val lib = library.value
-        playlists.update { list ->
+        keepMusicChoice { playlists.update { list ->
             val unique = Rules.uniqueName(name, list, id)
             val old = list.find { it.id == id }
             val next = (old ?: Playlist(key, unique, createdAt = System.currentTimeMillis()))
                 .let { it.copy(name = unique, color = color, rule = rule, itemIds = (it.itemIds + itemIds).distinct()) }
                 .let { Rules.applyRule(it, lib) }
             if (old == null) list + next else list.map { if (it.id == id) next else it }
-        }
+        } }
         return key
     }
 
-    fun deletePlaylist(id: String) = playlists.update { list -> list.filter { it.id != id } }
+    fun deletePlaylist(id: String) = keepMusicChoice { playlists.update { list -> list.filter { it.id != id } } }
 
     fun addToPlaylist(id: String, itemIds: List<String>) = playlists.update { list ->
         list.map { if (it.id == id) it.copy(itemIds = (it.itemIds + itemIds).distinct()) else it }

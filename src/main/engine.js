@@ -17,7 +17,8 @@ const RELEASE_ASSET = {
   linux: 'yt-dlp_linux',
 };
 
-const QUALITY_LADDER = [2160, 1440, 1080, 720, 480, 360];
+// What the quality choices mean: "best" is Max graphics, 1080 is Default, 720 is Fast.
+const QUALITY_LADDER = [1080, 720];
 
 /*
  * Lookup results are kept on disk for a while so the download can start from them
@@ -463,7 +464,7 @@ function normalizeInfo(info, sourceUrl, settings = {}) {
     isLive: !!info.is_live,
     hasVideo,
     maxHeight,
-    qualities: QUALITY_LADDER.filter((h) => h <= Math.max(maxHeight, 360)),
+    qualities: QUALITY_LADDER,
     sizes: estimateSizes(formats, info.duration || 0, settings),
   };
 }

@@ -84,13 +84,16 @@
   }
 
   const QUALITY_LABELS = {
-    best: 'Best available',
-    2160: '2160p · 4K',
-    1440: '1440p · 2K',
-    1080: '1080p · Full HD',
-    720: '720p · HD',
-    480: '480p',
-    360: '360p',
+    best: 'Max graphics',
+    1080: 'Default · 1080p',
+    720: 'Fast · 720p',
+  };
+  const QUALITIES = ['best', '1080', '720'];
+  /** "Max graphics · 4K", and what a video really has when it's below 1080p. */
+  const qualityLabel = (q, max) => {
+    const h = q === 'best' ? max : Math.min(Number(q), max || Infinity);
+    const name = QUALITY_LABELS[q].split(' · ')[0];
+    return h ? `${name} · ${h >= 4000 ? '8K' : h >= 2000 ? '4K' : `${h}p`}` : QUALITY_LABELS[q];
   };
   const AUDIO_FORMATS = [['mp3', 'MP3'], ['m4a', 'M4A'], ['opus', 'Opus'], ['flac', 'FLAC'], ['wav', 'WAV']];
   const CONTAINERS = [['mp4', 'MP4'], ['mkv', 'MKV'], ['webm', 'WebM']];
@@ -394,15 +397,9 @@
       const info = await api.fetchInfo(url);
       state.info = info;
       const s = state.settings;
-      const qualities = info.type === 'video' ? info.qualities : [2160, 1440, 1080, 720, 480, 360];
-      let quality = s.videoQuality;
-      if (quality !== 'best' && !qualities.includes(Number(quality))) {
-        const lower = qualities.filter((q) => q <= Number(quality));
-        quality = lower.length ? String(lower[0]) : 'best';
-      }
       state.pick = {
         mode: info.type === 'video' && !info.hasVideo ? 'audio' : s.mode,
-        quality,
+        quality: s.videoQuality,
         container: s.videoContainer,
         audioFormat: s.audioFormat,
         // Downloading from inside a playlist's page context keeps adding to it
@@ -422,7 +419,6 @@
   function optionsHtml() {
     const p = state.pick;
     const info = state.info;
-    const qualities = info.type === 'video' ? info.qualities : [2160, 1440, 1080, 720, 480, 360];
     // Sizes come from the same format rules the download uses; "~" marks the ones that are worked out
     // (converted audio, or sites that don't publish exact sizes).
     const sizeText = (s) => (s && s.bytes ? ` — ${s.exact ? '' : '~'}${fmtBytes(s.bytes)}` : '');
@@ -441,8 +437,7 @@
       ${
         p.mode === 'video'
           ? `<div class="field"><label>Quality</label><div class="select-wrap"><select data-pick="quality">
-              ${['best', ...qualities.map(String)]
-                .map((q) => `<option value="${q}" ${q === p.quality ? 'selected' : ''}>${QUALITY_LABELS[q] || `${q}p`}${sizeFor(q)}</option>`)
+              ${QUALITIES.map((q) => `<option value="${q}" ${q === p.quality ? 'selected' : ''}>${qualityLabel(q, info.maxHeight)}${sizeFor(q)}</option>`)
                 .join('')}
             </select></div></div>
             <div class="field"><label>Container</label><div class="select-wrap"><select data-pick="container">
@@ -687,7 +682,7 @@
 
   function jobMeta(job) {
     const [label, ic] = STATUS[job.status] || ['', 'info'];
-    const fmt = job.mode === 'audio' ? (job.audioFormat || '').toUpperCase() : `${job.quality === 'best' ? 'Best' : `${job.quality}p`} ${(job.container || '').toUpperCase()}`;
+    const fmt = job.mode === 'audio' ? (job.audioFormat || '').toUpperCase() : `${job.quality === 'best' ? 'Max' : `${job.quality}p`} ${(job.container || '').toUpperCase()}`;
     const parts = [`<span class="status">${icon(ic, job.status === 'starting' ? 'spin' : '')}${label}${
       job.status === 'downloading' ? ` ${Math.round(job.progress * 100)}%` : ''
     }</span>`];
@@ -1196,6 +1191,7 @@
     }
   }
   api.on('playlists:changed', (info) => {
+    api.getSettings().then((s) => (state.settings = s)); // removing the music playlist also turns its setting off
     loadPlaylists();
     if (info && info.joined && info.joined.length) toast(`Added to ${info.joined.map((n) => `“${n}”`).join(', ')}`, 'success', 2600);
   });
@@ -1242,9 +1238,10 @@
   const squash = (t) => String(t || '').normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
   function ruleMatches(rule) {
     const words = rule.words.map(squash).filter(Boolean);
-    if (!words.length) return [];
+    if (!words.length && !rule.music) return [];
     return state.library.filter((i) => {
       if (rule.type !== 'any' && i.type !== rule.type) return false;
+      if (rule.music && i.music) return true;
       const ch = squash(`${i.uploader || ''} ${i.meta?.channel || ''}`);
       const ti = squash(i.title);
       return words.some((w) => (rule.where !== 'title' && ch.includes(w)) || (rule.where !== 'channel' && ti.includes(w)));
@@ -1254,7 +1251,7 @@
   /** Name, description, color and the auto-add rule. Resolves to the values, or null when canceled. */
   function playlistDialog(p = null, preset = {}) {
     return new Promise((resolve) => {
-      const v = p || { name: preset.name || '', description: '', color: '', rule: { enabled: false, words: [], where: 'any', type: 'any' } };
+      const v = p || { name: preset.name || '', description: '', color: '', rule: { enabled: false, music: false, words: [], where: 'any', type: 'any' } };
       let color = v.color || (p ? plColor(p) : PL_COLORS[state.playlists.length % PL_COLORS.length]);
       const opt = (val, label, cur) => `<option value="${val}" ${val === cur ? 'selected' : ''}>${label}</option>`;
       const wrap = document.createElement('div');
@@ -1269,6 +1266,7 @@
           <label class="switch"><input type="checkbox" name="auto" ${v.rule.enabled ? 'checked' : ''}><span></span></label>
         </div>
         <div class="dlg-rule" ${v.rule.enabled ? '' : 'hidden'}>
+          <label class="dialog-check"><input type="checkbox" name="music" ${v.rule.music ? 'checked' : ''}><span>All music: songs and music videos</span></label>
           <label class="dlg-field"><span>Words to look for</span><input class="input" name="words" value="${esc(v.rule.words.join(', '))}" placeholder="caseoh" spellcheck="false"></label>
           <div class="dlg-two">
             <label class="dlg-field"><span>Look in</span><div class="select-wrap"><select name="where">${opt('any', 'Channel or title', v.rule.where)}${opt('channel', 'Channel only', v.rule.where)}${opt('title', 'Title only', v.rule.where)}</select></div></label>
@@ -1285,16 +1283,17 @@
         name: el.name.value.trim(),
         description: el.description.value.trim(),
         color,
-        rule: { enabled: el.auto.checked, words: el.words.value.split(',').map((w) => w.trim()).filter(Boolean), where: el.where.value, type: el.type.value },
+        rule: { enabled: el.auto.checked, music: el.music.checked, words: el.words.value.split(',').map((w) => w.trim()).filter(Boolean), where: el.where.value, type: el.type.value },
       });
       const sync = () => {
         $('.dlg-rule', wrap).hidden = !el.auto.checked;
         const rule = values().rule;
         const n = ruleMatches(rule).length;
-        $('.dlg-match', wrap).textContent = !rule.words.length ? 'Separate words with commas. Any one of them is enough.' : n ? `${plural(n, 'item')} already in your library ${n === 1 ? 'matches and gets' : 'match and get'} added now.` : 'Nothing in your library matches yet. New downloads will.';
+        $('.dlg-match', wrap).textContent = !rule.words.length && !rule.music ? 'Separate words with commas. Any one of them is enough.' : n ? `${plural(n, 'item')} already in your library ${n === 1 ? 'matches and gets' : 'match and get'} added now.` : 'Nothing in your library matches yet. New downloads will.';
       };
       el.auto.addEventListener('change', () => {
         // "CaseOh vids" → "CaseOh": a sensible first guess the user can change
+        if (el.auto.checked && !p && /\b(music|songs?)\b/i.test(el.name.value)) el.music.checked = true;
         if (el.auto.checked && !el.words.value.trim()) el.words.value = el.name.value.replace(/\b(vids?|videos?|playlist|songs?|music|clips?|mix|stuff|favorites?)\b/gi, '').trim();
         sync();
       });
@@ -1433,7 +1432,7 @@
       <header class="pl-hero" style="--c:${esc(plColor(p))}">
         ${coverHtml(p)}
         <div class="pl-info">
-          <div class="pl-kind">Playlist${auto ? `<span class="pl-auto">${icon('sparkles')}Adds “${esc(p.rule.words.join('”, “'))}” by itself</span>` : ''}</div>
+          <div class="pl-kind">Playlist${auto ? `<span class="pl-auto">${icon('sparkles')}Adds ${[p.rule.music ? 'music' : '', p.rule.words.length ? `“${esc(p.rule.words.join('”, “'))}”` : ''].filter(Boolean).join(' and ')} by itself</span>` : ''}</div>
           <h1>${esc(p.name)}</h1>
           ${p.description ? `<p class="pl-desc">${esc(p.description)}</p>` : ''}
           <p class="muted">${[plural(items.length, 'item'), secs ? fmtLong(secs) : '', fmtBytes(size)].filter(Boolean).join(' · ')}</p>
@@ -2979,7 +2978,8 @@
       rows: [
         { key: 'downloadDir', label: 'Save files to', type: 'folder' },
         { key: 'mode', label: 'Default format', type: 'segmented', options: [['video', 'Video', 'film'], ['audio', 'Audio only', 'music']] },
-        { key: 'videoQuality', label: 'Preferred video quality', desc: 'Falls back to the best available if a video is lower.', type: 'select', options: ['best', '2160', '1440', '1080', '720', '480', '360'].map((q) => [q, QUALITY_LABELS[q]]) },
+        { key: 'videoQuality', label: 'Video quality', desc: 'Max graphics is the best a video has, up to 4K and 8K, with big files. Fast is smaller and quicker.', type: 'segmented', options: [['best', 'Max graphics'], ['1080', 'Default (1080p)'], ['720', 'Fast (720p)']] },
+        { key: 'autoMusic', label: 'Collect music by itself', desc: 'Songs and music videos go into a Music playlist, which is made with the first one.', type: 'toggle' },
         { key: 'videoContainer', label: 'Video container', desc: 'MP4 plays everywhere. MKV keeps original quality streams.', type: 'select', options: [['mp4', 'MP4 — most compatible'], ['mkv', 'MKV'], ['webm', 'WebM']] },
         { key: 'audioFormat', label: 'Audio format', type: 'select', options: [['mp3', 'MP3'], ['m4a', 'M4A (AAC)'], ['opus', 'Opus'], ['flac', 'FLAC (lossless container)'], ['wav', 'WAV']] },
         { key: 'audioQuality', label: 'Audio quality', type: 'select', options: [['0', 'Best'], ['2', 'High'], ['5', 'Medium'], ['7', 'Small files']] },

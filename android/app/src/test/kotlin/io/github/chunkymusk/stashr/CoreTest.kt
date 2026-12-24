@@ -9,7 +9,7 @@ import org.junit.Test
 
 class CoreTest {
     private fun item(id: String, title: String = "", uploader: String = "", type: String = VIDEO) = Item(id = id, title = title, uploader = uploader, uri = "x", type = type)
-    private fun rule(vararg words: String, where: String = "any", type: String = "any") = Rule(true, words.toList(), where, type)
+    private fun rule(vararg words: String, where: String = "any", type: String = "any") = Rule(true, false, words.toList(), where, type)
 
     @Test fun `a word matches however the channel spells it`() {
         for (name in listOf("CaseOh", "caseoh_", "Case Oh", "CASEOH Games")) assertTrue(name, Rules.matches(rule("caseoh"), item("a", uploader = name)))
@@ -37,6 +37,35 @@ class CoreTest {
         assertEquals(listOf("CaseOh", "two words"), Rules.parseWords(" CaseOh, caseoh , , two words,!!"))
     }
 
+    @Test fun `music is recognised`() {
+        assertTrue(Rules.isMusic("Artist - Song (Official Music Video)"))
+        assertTrue(Rules.isMusic("Artist - Song [Official Video]"))
+        assertTrue(Rules.isMusic("Song (Lyrics)"))
+        assertTrue(Rules.isMusic("Anything", "Artist - Topic"))
+        assertTrue(Rules.isMusic("Song", "ArtistVEVO"))
+        assertTrue(Rules.isMusic("Song", url = "https://music.youtube.com/watch?v=1"))
+        assertTrue(Rules.isMusic("Plain name", categories = listOf("Music")))
+        assertFalse(Rules.isMusic("CaseOh plays a horror game", "CaseOh", categories = listOf("Gaming")))
+        assertFalse(Rules.isMusic("I made a music video in 24 hours", categories = listOf("Entertainment")))
+        assertFalse(Rules.isMusic("Game trailer (Official Video)", categories = listOf("Gaming")))
+        assertFalse(Rules.isMusic("Cooking with music on"))
+    }
+
+    @Test fun `the music playlist is made once and fills itself`() {
+        val song = item("s", "Song").copy(music = true)
+        val made = Rules.withMusic(emptyList(), listOf(song, item("v")), "m", 1)
+        assertEquals(listOf("s"), made.single().itemIds)
+        assertEquals(made, Rules.withMusic(made, listOf(song), "m2", 2))
+        assertEquals(listOf("s", "t"), Rules.place(made, item("t").copy(music = true), emptyList()).single().itemIds)
+    }
+
+    @Test fun `quality labels`() {
+        assertEquals("Max graphics · 4K", Formats.qualityLabel("best", 2160))
+        assertEquals("Max graphics", Formats.qualityLabel("best"))
+        assertEquals("Default · 1080p", Formats.qualityLabel("1080", 2160))
+        assertEquals("Fast · 480p", Formats.qualityLabel("720", 480))
+    }
+
     private val video = """{"_type":"video","id":"x","title":"T","uploader":"U","duration":100,"webpage_url":"https://e.com/x","formats":[
         {"format_id":"140","ext":"m4a","vcodec":"none","acodec":"mp4a","filesize":1000},
         {"format_id":"251","ext":"webm","vcodec":"none","acodec":"opus","filesize":2000},
@@ -46,7 +75,7 @@ class CoreTest {
 
     @Test fun `sizes follow the chosen codec`() {
         val compatible = Formats.parse(video, "u", Settings())
-        assertEquals(listOf(1080, 720, 480, 360), compatible.qualities)
+        assertEquals(1080, compatible.maxHeight)
         assertEquals(91000L, compatible.sizes["1080"])
         assertEquals(51000L, compatible.sizes["720"])
         assertEquals(2000L, compatible.sizes["opus"])
@@ -56,7 +85,7 @@ class CoreTest {
     @Test fun `a plain file link and a list are understood`() {
         val file = Formats.parse("""{"id":"clip","title":"clip","formats":[{"format_id":"mp4","url":"http://a/clip.mp4"}]}""", "http://a/clip.mp4", Settings())
         assertTrue(file.hasVideo)
-        assertTrue(file.qualities.isEmpty())
+        assertEquals(0, file.maxHeight)
         val list = Formats.parse("""{"_type":"playlist","title":"L","channel":"C","entries":[{"url":"https://e.com/1","title":"One"},{"url":"nope","title":"Bad"}]}""", "u", Settings())
         assertEquals(1, list.entries.size)
         assertEquals("C", list.entries[0].uploader)

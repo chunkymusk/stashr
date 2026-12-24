@@ -85,7 +85,8 @@ const RULES = {
 
   downloadDir: absoluteFolder,
   mode: oneOf('video', 'audio'),
-  videoQuality: oneOf('best', '2160', '1440', '1080', '720', '480', '360'),
+  videoQuality: oneOf('best', '1080', '720'),
+  autoMusic: bool,
   videoContainer: oneOf('mp4', 'mkv', 'webm'),
   videoCodec: oneOf('efficient', 'compatible'),
   audioFormat: oneOf('mp3', 'm4a', 'opus', 'flac', 'wav'),
@@ -137,4 +138,10 @@ function sanitizeSettings(patch, ctx = {}) {
   return { clean, problems };
 }
 
-module.exports = { sanitizeSettings, RULES };
+/** Versions before 2.0 had a list of resolutions; now there are three choices. */
+function modernQuality(q) {
+  if (['best', '1080', '720'].includes(q)) return q;
+  return Number(q) > 1080 ? 'best' : Number(q) > 0 ? '720' : '1080';
+}
+
+module.exports = { sanitizeSettings, modernQuality, RULES };

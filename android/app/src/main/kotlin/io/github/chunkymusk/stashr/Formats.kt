@@ -20,7 +20,7 @@ data class Lookup(
     val thumb: String = "",
     val isLive: Boolean = false,
     val hasVideo: Boolean = true,
-    val qualities: List<Int> = emptyList(),
+    val maxHeight: Int = 0,
     val sizes: Map<String, Long> = emptyMap(),
     val entries: List<Entry> = emptyList(),
 ) {
@@ -29,7 +29,16 @@ data class Lookup(
 
 /** Reading yt-dlp's answers and choosing formats. Pure code, so it can be tested without a phone. */
 object Formats {
-    val LADDER = listOf(2160, 1440, 1080, 720, 480, 360)
+    /** best is "Max graphics", 1080 "Default", 720 "Fast". */
+    val QUALITIES = listOf("best", "1080", "720")
+
+    /** "Max graphics · 4K", with what a video really has when that is less. */
+    fun qualityLabel(quality: String, max: Int = 0): String {
+        val wanted = quality.toIntOrNull()
+        val name = when (quality) { "best" -> "Max graphics"; "1080" -> "Default"; else -> "Fast" }
+        val h = if (max <= 0) wanted ?: 0 else minOf(wanted ?: max, max)
+        return if (h <= 0) name else "$name · " + if (h >= 4000) "8K" else if (h >= 2000) "4K" else "${h}p"
+    }
     val AUDIO_FORMATS = listOf("mp3", "m4a", "opus", "flac")
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -91,7 +100,7 @@ object Formats {
             thumb = thumbOf(info),
             isLive = (info["is_live"] as? JsonPrimitive)?.booleanOrNull == true,
             hasVideo = max > 0 || formats.isEmpty() || formats.any(::hasVideo),
-            qualities = if (max > 0) LADDER.filter { it <= maxOf(max, 360) } else emptyList(),
+            maxHeight = max,
             sizes = sizes(formats, info.num("duration"), settings),
         )
     }
@@ -111,7 +120,7 @@ object Formats {
         val videos = formats.filter { hasVideo(it) && it.num("height") > 0 }
         val audios = formats.filter { hasAudio(it) && it.str("vcodec") == "none" }
         val m4a = audios.lastOrNull { it.str("ext") == "m4a" } ?: audios.lastOrNull()
-        for (key in listOf("best") + LADDER.map { it.toString() }) {
+        for (key in QUALITIES) {
             val limit = key.toIntOrNull() ?: Int.MAX_VALUE
             val fitting = videos.filter { it.num("height") <= limit }
             val top = fitting.maxOfOrNull { it.num("height") } ?: continue
@@ -129,11 +138,11 @@ object Formats {
         return out
     }
 
-    data class Result(val file: String = "", val title: String = "", val uploader: String = "", val duration: Double = 0.0, val height: Int = 0, val pageUrl: String = "")
+    data class Result(val file: String = "", val title: String = "", val uploader: String = "", val duration: Double = 0.0, val height: Int = 0, val pageUrl: String = "", val categories: List<String> = emptyList())
 
     fun parseResult(line: String): Result {
         val o = runCatching { json.parseToJsonElement(line).jsonObject }.getOrNull() ?: return Result()
-        return Result(o.str("filepath"), o.str("title"), uploaderOf(o), o.num("duration"), o.num("height").toInt(), o.str("webpage_url"))
+        return Result(o.str("filepath"), o.str("title"), uploaderOf(o), o.num("duration"), o.num("height").toInt(), o.str("webpage_url"), (o["categories"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull })
     }
 
     /** Pulls the first link out of shared text such as "Look at this! https://…". */

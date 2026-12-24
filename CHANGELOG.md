@@ -8,6 +8,9 @@ The big one: playlists, a player that keeps going while you browse, far more way
 - **Playlists.** Make as many as you like, drag to reorder, play all or shuffle, export for other players (.m3u8).
 - **Playlists that fill themselves.** Give one a word, like "caseoh", and matching downloads go in by themselves,
   however the channel spells its name. What you already have is added right away.
+- **Music collects itself.** Stashr recognises songs and music videos and puts them in a Music playlist. Don't want it? Delete the
+  playlist or turn it off in Settings.
+- **Simple quality choice:** Max graphics, Default (1080p) or Fast (720p), instead of a list of resolutions.
 - **Add to playlist while downloading.** Pick or create a playlist next to the quality. A whole web playlist can become one of yours.
 - **Mini player.** Go back while something plays and it continues in the corner.
 - **Up next.** See and jump around the play queue, with shuffle, repeat and "Play next". Playlists continue by themselves.

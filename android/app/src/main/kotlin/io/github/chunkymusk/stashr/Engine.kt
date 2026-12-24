@@ -222,7 +222,7 @@ object Engine {
             addOption("--embed-metadata")
             addOption("--progress-template", "download:$PROGRESS%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.speed)s|%(progress.eta)s|%(info.format_id)s")
             addOption("--print", "before_dl:$PLAN%(requested_formats.0.format_id)s=%(requested_formats.0.filesize,requested_formats.0.filesize_approx)s|%(requested_formats.1.format_id)s=%(requested_formats.1.filesize,requested_formats.1.filesize_approx)s|%(format_id)s=%(filesize,filesize_approx)s")
-            addOption("--print", "after_move:$META%(.{filepath,title,uploader,channel,duration,height,webpage_url})j")
+            addOption("--print", "after_move:$META%(.{filepath,title,uploader,channel,duration,height,webpage_url,categories})j")
             addOption("-o", "${dir.absolutePath}/%(title).100B [%(id).40B].%(ext)s")
             if (a.alt) addOption("--extractor-args", ALT_CLIENTS)
             if (s.rateLimit.isNotBlank()) addOption("-r", s.rateLimit)

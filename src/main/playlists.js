@@ -1,6 +1,7 @@
 'use strict';
 const crypto = require('crypto');
 const { JsonStore } = require('./store');
+const { isMusic } = require('./music');
 
 const MAX_NAME = 80;
 const MAX_WORDS = 20;
@@ -19,7 +20,7 @@ function cleanText(v, max) {
   return String(v ?? '').replace(/[\u0000-\u001f]+/g, ' ').trim().slice(0, max);
 }
 
-/** Auto-add rule: { enabled, words: [...], where: any|channel|title, type: any|video|audio } */
+/** Auto-add rule: { enabled, music: all music by itself, words: [...], where: any|channel|title, type: any|video|audio } */
 function cleanRule(rule) {
   const r = rule && typeof rule === 'object' ? rule : {};
   const words = (Array.isArray(r.words) ? r.words : String(r.words || '').split(','))
@@ -27,7 +28,8 @@ function cleanRule(rule) {
     .filter((w) => squash(w));
   const unique = [...new Map(words.map((w) => [squash(w), w])).values()].slice(0, MAX_WORDS);
   return {
-    enabled: !!r.enabled && unique.length > 0,
+    enabled: !!r.enabled && (unique.length > 0 || !!r.music),
+    music: !!r.music,
     words: unique,
     where: ['channel', 'title'].includes(r.where) ? r.where : 'any',
     type: ['video', 'audio'].includes(r.type) ? r.type : 'any',
@@ -37,6 +39,7 @@ function cleanRule(rule) {
 function matches(rule, item) {
   if (!rule || !rule.enabled || !item) return false;
   if (rule.type !== 'any' && item.type !== rule.type) return false;
+  if (rule.music && isMusic(item)) return true;
   const channel = squash(`${item.uploader || ''} ${(item.meta && item.meta.channel) || ''}`);
   const title = squash(item.title);
   return rule.words.some((w) => {
@@ -163,6 +166,17 @@ class Playlists {
       .filter((p) => matches(p.rule, item))
       .filter((p) => this.addItems(p.id, [item.id]) > 0)
       .map((p) => p.name);
+  }
+
+  hasMusic() {
+    return this.all().some((p) => p.rule && p.rule.enabled && p.rule.music);
+  }
+
+  /** Makes the playlist that collects music, unless there is one. */
+  ensureMusic(items) {
+    if (this.hasMusic()) return;
+    const p = this.create({ name: 'Music', color: '#ec4899', rule: { enabled: true, music: true } });
+    this.applyRule(p.id, items);
   }
 
   /** Adds everything already in the library that matches a playlist's rule. */

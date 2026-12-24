@@ -23,7 +23,7 @@
   let settings = {
     theme: 'dark', accent: '#10b981', density: 'comfortable', libraryView: 'grid', cardSize: 'medium', hardwareDecode: true, resumePlayback: true, autoplayNext: false,
     palette: 'stashr', corners: 'rounded', font: 'system', uiScale: 100, sidebar: 'full', startPage: 'download', showContinue: true, showBadges: true, showDetails: true, reduceMotion: false, miniPlayer: true, skipSeconds: 10,
-    downloadDir: 'C:\\Users\\you\\Downloads\\Stashr', mode: 'video', videoQuality: '1080', videoContainer: 'mp4', videoCodec: 'efficient',
+    downloadDir: 'C:\\Users\\you\\Downloads\\Stashr', mode: 'video', videoQuality: '1080', videoContainer: 'mp4', videoCodec: 'efficient', autoMusic: true,
     audioFormat: 'mp3', audioQuality: '0', filenameTemplate: '%(title)s [%(id)s].%(ext)s', concurrency: 2,
     embedThumbnail: true, embedMetadata: true, embedChapters: true, subtitles: false, subLangs: 'en', sponsorblock: false,
     rateLimit: '', proxy: '', cookiesBrowser: 'none', clipboardWatch: true, notifications: true,
@@ -129,8 +129,8 @@
       return {
         type: 'video', url, id: 'demo', title: 'Exploring the northern lights — a night in Tromsø (4K)', uploader: 'Northlight Films',
         extractor: 'Youtube', duration: 1338, thumbnail: art('#22d3ee', '#4c1d95', 1), isLive: false, hasVideo: true, maxHeight: 2160,
-        qualities: [2160, 1440, 1080, 720, 480, 360],
-        sizes: { mp4: { '360': { bytes: 74e6, exact: true }, '480': { bytes: 121e6, exact: true }, '720': { bytes: 248e6, exact: true }, '1080': { bytes: 512e6, exact: true }, '1440': { bytes: 980e6, exact: true }, '2160': { bytes: 2.1e9, exact: true }, best: { bytes: 2.1e9, exact: true } }, other: { '360': { bytes: 74e6, exact: true }, '480': { bytes: 121e6, exact: true }, '720': { bytes: 248e6, exact: true }, '1080': { bytes: 512e6, exact: true }, '1440': { bytes: 980e6, exact: true }, '2160': { bytes: 2.1e9, exact: true }, best: { bytes: 2.1e9, exact: true } }, audio: { m4a: { bytes: 21e6, exact: true }, opus: { bytes: 19e6, exact: true }, mp3: { bytes: 26e6, exact: false }, flac: { bytes: 98e6, exact: false }, wav: { bytes: 178e6, exact: false } } },
+        qualities: [1080, 720],
+        sizes: { mp4: { '720': { bytes: 248e6, exact: true }, '1080': { bytes: 512e6, exact: true }, best: { bytes: 2.1e9, exact: true } }, other: { '720': { bytes: 248e6, exact: true }, '1080': { bytes: 512e6, exact: true }, best: { bytes: 2.1e9, exact: true } }, audio: { m4a: { bytes: 21e6, exact: true }, opus: { bytes: 19e6, exact: true }, mp3: { bytes: 26e6, exact: false }, flac: { bytes: 98e6, exact: false }, wav: { bytes: 178e6, exact: false } } },
       };
     },
     listDownloads: async () => [...jobs.values()].map((j) => ({ ...j })),

@@ -20,6 +20,8 @@ For Android 8 and newer, on practically every phone made since 2017.
 - **Share → Stashr** in YouTube, your browser or any other app. Or copy a link and tap **Paste**.
 - **A playlist like "caseoh vids":** Playlists → **+** → name it, turn on **Fill itself** and type `caseoh`. Every matching
   download goes in by itself, however the channel spells its name.
+- **Music collects itself** in a playlist called Music. Delete that playlist if you don't want it.
+- **Quality:** Max graphics (the best there is), Default (1080p) or Fast (720p).
 - **Hold an item** in the library to select several.
 - **Drag the handle** at the end of a row to reorder a playlist.
 - **Double tap** the left or right side of a video to skip.

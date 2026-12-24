@@ -5,6 +5,7 @@ const crypto = require('crypto');
 const { pathToFileURL } = require('url');
 const { JsonStore } = require('./store');
 const media = require('./media');
+const { isMusic } = require('./music');
 
 const EDITABLE = ['title', 'favorite', 'watched', 'position', 'lastPlayedAt'];
 const FS_CACHE_MS = 3000;
@@ -46,6 +47,7 @@ class Library {
         ...item,
         size,
         missing: !f.exists,
+        music: isMusic(item),
         thumbUrl,
         fileUrl: f.exists ? pathToFileURL(item.filePath).href : '',
       };

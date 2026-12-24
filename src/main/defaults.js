@@ -29,7 +29,7 @@ function defaultSettings() {
     // Downloads
     downloadDir: path.join(app.getPath('downloads'), 'Stashr'),
     mode: 'video', // video | audio
-    videoQuality: '1080', // best | 2160 | 1440 | 1080 | 720 | 480 | 360
+    videoQuality: '1080', // best (Max graphics) | 1080 (Default) | 720 (Fast)
     videoContainer: 'mp4', // mp4 | mkv | webm
     videoCodec: 'efficient', // efficient (AV1/VP9, smaller) | compatible (H.264)
     audioFormat: 'mp3', // mp3 | m4a | opus | flac | wav
@@ -51,6 +51,7 @@ function defaultSettings() {
     cookiesBrowser: 'none',
 
     // Behavior
+    autoMusic: true, // collect music in a playlist of its own
     clipboardWatch: true,
     notifications: true,
     checkAppUpdates: true,

@@ -86,3 +86,38 @@ test('exported playlists cannot be broken by odd titles', () => {
   const text = toM3u('Mix', [{ title: 'A\nB', uploader: 'C', duration: 61.4, filePath: '/m/a.mp3' }]);
   assert.equal(text, '#EXTM3U\n#PLAYLIST:Mix\n#EXTINF:61,C - A B\n/m/a.mp3\n');
 });
+
+// The same cases as in the Android app's CoreTest.kt.
+const { isMusic } = require('../src/main/music');
+test('music videos are recognised', () => {
+  const yes = [
+    { title: 'Artist - Song (Official Music Video)' },
+    { title: 'Artist - Song [Official Video]' },
+    { title: 'Song (Lyrics)' },
+    { title: 'Anything', uploader: 'Artist - Topic' },
+    { title: 'Song', uploader: 'ArtistVEVO' },
+    { title: 'Song', url: 'https://music.youtube.com/watch?v=1' },
+    { title: 'Plain name', meta: { categories: ['Music'] } },
+  ];
+  const no = [
+    { title: 'CaseOh plays a horror game', uploader: 'CaseOh', meta: { categories: ['Gaming'] } },
+    { title: 'I made a music video in 24 hours', meta: { categories: ['Entertainment'] } },
+    { title: 'Game trailer (Official Video)', meta: { categories: ['Gaming'] } },
+    { title: 'Cooking with music on' },
+    {},
+  ];
+  for (const i of yes) assert.equal(isMusic(i), true, JSON.stringify(i));
+  for (const i of no) assert.equal(isMusic(i), false, JSON.stringify(i));
+});
+
+test('a music playlist is made once and fills itself', () => {
+  const pl = make();
+  const song = { id: 's1', title: 'Song (Official Audio)' };
+  pl.ensureMusic([song, { id: 'v', title: 'Vlog' }]);
+  pl.ensureMusic([song]);
+  assert.equal(pl.all().length, 1);
+  assert.deepEqual(pl.all()[0].itemIds, ['s1']);
+  assert.deepEqual(pl.autoAdd({ id: 's2', title: 'B', meta: { categories: ['Music'] } }), ['Music']);
+  pl.update(pl.all()[0].id, { rule: { enabled: false, music: true } });
+  assert.equal(pl.hasMusic(), false);
+});

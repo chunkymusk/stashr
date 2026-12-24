@@ -7,12 +7,13 @@ const { defaultSettings } = require('./defaults');
 const { DownloadManager } = require('./downloads');
 const { Library } = require('./library');
 const { Playlists, toM3u } = require('./playlists');
+const { isMusic } = require('./music');
 const engine = require('./engine');
 const media = require('./media');
 const stream = require('./stream');
 const http = require('./http');
 const updates = require('./updates');
-const { sanitizeSettings } = require('./settings-schema');
+const { sanitizeSettings, modernQuality } = require('./settings-schema');
 const { isKnownFolder, samePathish } = require('./folders');
 
 const videoCheck = require('./video-check');
@@ -309,6 +310,7 @@ function wireManager() {
     const before = library.byPath(job.filePath);
     const entry = library.addFromJob(job);
     if (before) playlists.replace(before.id, entry.id);
+    if (settings.get().autoMusic && isMusic(entry)) playlists.ensureMusic(library.store.get().filter((i) => i.id !== entry.id));
     const joined = playlists.autoAdd(entry);
     send('library:changed');
     send('playlists:changed', { joined, title: entry.title });
@@ -642,12 +644,24 @@ function registerIpc() {
     playlists.applyRule(p.id, library.store.get());
     return changed(playlists.get(p.id));
   });
+  // Whoever deletes or switches off the music playlist doesn't want it back with the next song.
+  const keepMusicChoice = (hadMusic) => {
+    if (!hadMusic || playlists.hasMusic()) return;
+    settings.patch({ autoMusic: false }); // the window reads it again with playlists:changed
+  };
   ipcMain.handle('playlists:update', (_e, id, patch) => {
+    const hadMusic = playlists.hasMusic();
     const p = playlists.update(id, patch);
+    keepMusicChoice(hadMusic);
     if (p && patch && 'rule' in patch) playlists.applyRule(id, library.store.get());
     return changed(playlists.get(id));
   });
-  ipcMain.handle('playlists:remove', (_e, id) => changed(playlists.remove(id)));
+  ipcMain.handle('playlists:remove', (_e, id) => {
+    const hadMusic = playlists.hasMusic();
+    playlists.remove(id);
+    keepMusicChoice(hadMusic);
+    return changed();
+  });
   ipcMain.handle('playlists:add', (_e, id, itemIds) => changed(playlists.addItems(id, [].concat(itemIds).filter(inLibrary()))));
   ipcMain.handle('playlists:removeItems', (_e, id, itemIds) => changed(playlists.removeItems(id, [].concat(itemIds))));
   ipcMain.handle('playlists:reorder', (_e, id, itemIds) => changed(playlists.reorder(id, [].concat(itemIds))));
@@ -698,6 +712,9 @@ function startApp() {
     library = new Library(path.join(dataDir, 'library.json'), path.join(dataDir, 'thumbs'));
     playlists = new Playlists(path.join(dataDir, 'playlists.json'));
     stream.register(protocol, { lookup: (id) => library.get(id), ffmpegPath: () => engine.ffmpegPath(settings.get()) });
+    const quality = modernQuality(settings.get().videoQuality);
+    if (quality !== settings.get().videoQuality) settings.patch({ videoQuality: quality });
+    if (settings.get().autoMusic && library.store.get().some(isMusic)) playlists.ensureMusic(library.store.get());
     // 1.3.1: browser cookies became opt-in for special cases only (they fail on most systems)
     if ((settings.get().brandVersion || 1) < 3) settings.patch({ brandVersion: 3, cookiesBrowser: 'none' });
     manager = new DownloadManager(() => settings.get(), {

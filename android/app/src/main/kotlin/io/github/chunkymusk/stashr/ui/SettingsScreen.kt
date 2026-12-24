@@ -39,7 +39,9 @@ fun SettingsScreen(app: AppState) {
                 Toggle("Show “Continue”", "Things you started, at the top of the library", s.showContinue) { v -> set { it.copy(showContinue = v) } }
             }
             Section("Downloads") {
-                Pick("Video", listOf("compatible" to "Compatible", "efficient" to "Smaller files"), s.codec, "Compatible plays on every phone. Smaller files need a newer phone, about 2021 or later.") { v -> set { it.copy(codec = v) } }
+                Pick("Video quality", listOf("best" to "Max graphics", "1080" to "Default (1080p)", "720" to "Fast (720p)"), s.quality, "Max graphics is the best a video has, up to 4K and 8K, with big files.") { v -> set { it.copy(quality = v) } }
+                Toggle("Collect music by itself", "Songs and music videos go into a Music playlist", s.autoMusic) { v -> set { it.copy(autoMusic = v) } }
+                Pick("Video type", listOf("compatible" to "Compatible", "efficient" to "Smaller files"), s.codec, "Compatible plays on every phone. Smaller files need a newer phone, about 2021 or later.") { v -> set { it.copy(codec = v) } }
                 Pick("Save to", listOf("downloads" to "Download/Stashr", "media" to "Movies and Music"), s.saveTo, "Files stay on your phone if you uninstall Stashr.") { v -> set { it.copy(saveTo = v) } }
                 Pick("At the same time", listOf(1, 2, 3, 4).map { it to "$it" }, s.parallel) { v -> set { it.copy(parallel = v) }; Downloads.pump() }
                 Pick("Speed limit", listOf("" to "None", "500K" to "500 KB/s", "1M" to "1 MB/s", "3M" to "3 MB/s", "10M" to "10 MB/s"), s.rateLimit) { v -> set { it.copy(rateLimit = v) } }

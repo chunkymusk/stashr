@@ -91,6 +91,8 @@ class FlowTest {
         see(By.res("playlist-name")).text = "caseoh vids"
         see(By.res("playlist-auto")).click()
         see(By.res("playlist-words")).text = "caseoh"
+        // The keyboard shows tips of its own over the dialog on old versions
+        if (device.executeShellCommand("dumpsys input_method").contains("mInputShown=true")) device.pressBack()
         shot("02-new-playlist")
         see(By.res("playlist-save")).click()
         until("playlist saved", 10) { Store.playlists.value.any { it.name == "caseoh vids" && it.rule.enabled } }

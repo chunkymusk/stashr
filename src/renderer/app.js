@@ -1266,7 +1266,7 @@
           <label class="switch"><input type="checkbox" name="auto" ${v.rule.enabled ? 'checked' : ''}><span></span></label>
         </div>
         <div class="dlg-rule" ${v.rule.enabled ? '' : 'hidden'}>
-          <label class="dialog-check"><input type="checkbox" name="music" ${v.rule.music ? 'checked' : ''}><span>All music: songs and music videos</span></label>
+          <label class="dialog-check" style="margin-bottom:12px"><input type="checkbox" name="music" ${v.rule.music ? 'checked' : ''}><span>All music: songs and music videos</span></label>
           <label class="dlg-field"><span>Words to look for</span><input class="input" name="words" value="${esc(v.rule.words.join(', '))}" placeholder="caseoh" spellcheck="false"></label>
           <div class="dlg-two">
             <label class="dlg-field"><span>Look in</span><div class="select-wrap"><select name="where">${opt('any', 'Channel or title', v.rule.where)}${opt('channel', 'Channel only', v.rule.where)}${opt('title', 'Title only', v.rule.where)}</select></div></label>
@@ -1294,7 +1294,7 @@
       el.auto.addEventListener('change', () => {
         // "CaseOh vids" → "CaseOh": a sensible first guess the user can change
         if (el.auto.checked && !p && /\b(music|songs?)\b/i.test(el.name.value)) el.music.checked = true;
-        if (el.auto.checked && !el.words.value.trim()) el.words.value = el.name.value.replace(/\b(vids?|videos?|playlist|songs?|music|clips?|mix|stuff|favorites?)\b/gi, '').trim();
+        if (el.auto.checked && !el.music.checked && !el.words.value.trim()) el.words.value = el.name.value.replace(/\b(vids?|videos?|playlist|songs?|music|clips?|mix|stuff|favorites?)\b/gi, '').trim();
         sync();
       });
       f.addEventListener('input', sync);

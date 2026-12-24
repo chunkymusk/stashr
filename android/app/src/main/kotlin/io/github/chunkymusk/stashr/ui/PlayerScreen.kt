@@ -47,7 +47,7 @@ fun MiniPlayer(app: AppState, now: Now) {
     Column(Modifier.background(MaterialTheme.colorScheme.surfaceContainerHighest).clickable(onClickLabel = "Open player") { app.playerOpen = true }.testTag("mini")) {
         LinearProgressIndicator({ if (position.second > 0) position.first.toFloat() / position.second else 0f }, Modifier.fillMaxWidth().height(2.dp), gapSize = 0.dp, drawStopIndicator = {})
         Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Picture(item.thumb, item.type, Modifier.width(72.dp).aspectRatio(16f / 9f).clip(MaterialTheme.shapes.small))
+            Picture(item.thumb, item.type, (if (now.showsVideo) Modifier.width(72.dp).aspectRatio(16f / 9f) else Modifier.size(46.dp)).clip(MaterialTheme.shapes.small))
             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                 Text(item.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                 if (item.uploader.isNotEmpty()) Text(item.uploader, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -75,7 +75,7 @@ fun VideoSurface(modifier: Modifier = Modifier) {
 fun PlayerScreen(app: AppState, now: Now) {
     val library by Store.library.flow.collectAsState()
     val item = library.find { it.id == now.id }
-    val video = item?.type != AUDIO
+    val video = item?.type != AUDIO && !now.cover
     if (item == null) return Box(Modifier.fillMaxSize().background(Color.Black).systemBarsPadding()) {
         IconButton({ app.playerOpen = false }) { Icon(Icons.Filled.KeyboardArrowDown, "Close player", tint = Color.White) }
         CircularProgressIndicator(Modifier.align(Alignment.Center))
@@ -93,7 +93,7 @@ fun PlayerScreen(app: AppState, now: Now) {
             Column(Modifier.weight(1f)) { QueuePart(now) }
         } else Column {
             // Tall videos get most of the screen, but the controls always stay visible.
-            val shape = Modifier.fillMaxWidth().aspectRatio(if (video) now.aspect.coerceIn(0.8f, 2.4f) else 1.4f).heightIn(max = height * 0.55f)
+            val shape = Modifier.fillMaxWidth().aspectRatio(if (video) now.aspect.coerceIn(0.8f, 2.4f) else 1.12f).heightIn(max = height * 0.52f)
             Media(app, now, item, video, shape)
             Controls(app, now, item)
             QueuePart(now)
@@ -104,7 +104,7 @@ fun PlayerScreen(app: AppState, now: Now) {
 @Composable
 private fun QueuePart(now: Now) {
     if (now.queue.size < 2) return
-    Text("Up next", Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.titleMedium)
+    Text("Queue", Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.titleMedium)
     QueueList(now, Modifier.fillMaxWidth())
 }
 
@@ -112,7 +112,7 @@ private fun QueuePart(now: Now) {
 private fun Media(app: AppState, now: Now, item: Item, video: Boolean, modifier: Modifier) {
     if (video) VideoArea(app, now, item, modifier.background(Color.Black))
     else Box(modifier) {
-        Picture(item.thumb, AUDIO, Modifier.align(Alignment.Center).fillMaxHeight(.82f).aspectRatio(1f).clip(MaterialTheme.shapes.large))
+        Picture(item.thumb, AUDIO, Modifier.align(Alignment.Center).fillMaxHeight(.88f).aspectRatio(1f).clip(MaterialTheme.shapes.large))
         IconButton({ app.playerOpen = false }, Modifier.padding(4.dp)) { Icon(Icons.Filled.KeyboardArrowDown, "Close player") }
     }
 }
@@ -179,10 +179,15 @@ private fun Transport(now: Now) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
         IconButton({ c?.seekToPrevious() }) { Icon(Ico.Previous, "Previous") }
         IconButton({ PlayerHub.skip(-skip) }) { SkipIcon(skip, false) }
-        FilledIconButton({ PlayerHub.toggle() }, Modifier.size(60.dp).testTag("toggle")) { Icon(if (now.playing) Ico.Pause else Icons.Filled.PlayArrow, if (now.playing) "Pause" else "Play", Modifier.size(32.dp)) }
+        PlayButton(now, 60)
         IconButton({ PlayerHub.skip(skip) }) { SkipIcon(skip, true) }
         IconButton({ c?.seekToNextMediaItem() }, enabled = now.hasNext) { Icon(Ico.Next, "Next") }
     }
+}
+
+@Composable
+private fun PlayButton(now: Now, size: Int) = FilledIconButton({ PlayerHub.toggle() }, Modifier.size(size.dp).testTag("toggle")) {
+    Icon(if (now.playing) Ico.Pause else Icons.Filled.PlayArrow, if (now.playing) "Pause" else "Play", Modifier.size((size / 2 + 2).dp))
 }
 
 @Composable
@@ -203,12 +208,11 @@ private fun Controls(app: AppState, now: Now, item: Item) {
             }
             ItemMenu(item, app)
         }
-        Seek(now)
-        Transport(now)
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-            val on = MaterialTheme.colorScheme.primary
-            val off = MaterialTheme.colorScheme.onSurfaceVariant
-            IconButton({ c?.shuffleModeEnabled = !now.shuffle }) { Icon(Ico.Shuffle, if (now.shuffle) "Turn shuffle off" else "Shuffle", tint = if (now.shuffle) on else off) }
+        val on = MaterialTheme.colorScheme.primary
+        val off = MaterialTheme.colorScheme.onSurfaceVariant
+        val song = !now.showsVideo
+        val shuffle = @Composable { IconButton({ PlayerHub.shuffle(!now.shuffle) }) { Icon(Ico.Shuffle, if (now.shuffle) "Turn shuffle off" else "Shuffle", tint = if (now.shuffle) on else off) } }
+        val repeat = @Composable {
             IconButton({
                 c?.repeatMode = when (now.repeat) {
                     Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
@@ -221,6 +225,21 @@ private fun Controls(app: AppState, now: Now, item: Item) {
                     if (now.repeat == Player.REPEAT_MODE_ONE) Text("1", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = on)
                 }
             }
+        }
+        Seek(now)
+        // Songs get the buttons people know from music apps; videos get the skip buttons.
+        if (song) Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+            shuffle()
+            IconButton({ c?.seekToPrevious() }) { Icon(Ico.Previous, "Previous", Modifier.size(30.dp)) }
+            PlayButton(now, 68)
+            IconButton({ c?.seekToNextMediaItem() }, enabled = now.hasNext) { Icon(Ico.Next, "Next", Modifier.size(30.dp)) }
+            repeat()
+        } else Transport(now)
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+            if (!song) {
+                shuffle()
+                repeat()
+            }
             Box {
                 TextButton({ speeds = true }) { Text("${now.speed}×".replace(".0×", "×"), color = if (now.speed == 1f) off else on) }
                 DropdownMenu(speeds, { speeds = false }) {
@@ -229,6 +248,7 @@ private fun Controls(app: AppState, now: Now, item: Item) {
                     }
                 }
             }
+            if (item.music && item.type == VIDEO) IconButton({ PlayerHub.showCover(!now.cover) }, Modifier.testTag("cover")) { Icon(if (now.cover) Ico.Fullscreen else Ico.Music, if (now.cover) "Show video" else "Show cover", tint = off) }
             IconButton({ app.pickPlaylistFor = setOf(item.id) }) { Icon(Ico.PlaylistAdd, "Add to playlist", tint = off) }
             IconButton({ Store.editItem(item.id) { it.copy(starred = !it.starred) } }) { Icon(if (item.starred) Icons.Filled.Star else Ico.StarOutline, if (item.starred) "Remove star" else "Star", tint = if (item.starred) Color(0xFFFBBF24) else off) }
         }

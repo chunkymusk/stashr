@@ -58,7 +58,7 @@ fun PlaylistsScreen(app: AppState) {
                         }
                         Text(length(items), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    if (items.isNotEmpty()) IconButton({ app.play(ctx, items) }) { Icon(Icons.Filled.PlayArrow, "Play ${p.name}", tint = MaterialTheme.colorScheme.primary) }
+                    if (items.isNotEmpty()) IconButton({ if (items.all { it.isSong }) app.playSongs(ctx, items) else app.play(ctx, items) }) { Icon(Icons.Filled.PlayArrow, "Play ${p.name}", tint = MaterialTheme.colorScheme.primary) }
                 }
             }
         }
@@ -66,7 +66,7 @@ fun PlaylistsScreen(app: AppState) {
 }
 
 @Composable
-private fun Cover(p: Playlist, items: List<Item>, modifier: Modifier) = Box(modifier.clip(MaterialTheme.shapes.medium)) {
+fun Cover(p: Playlist, items: List<Item>, modifier: Modifier) = Box(modifier.clip(MaterialTheme.shapes.medium)) {
     val color = if (p.color.isEmpty()) MaterialTheme.colorScheme.primary else hex(p.color)
     if (items.isEmpty()) Box(Modifier.fillMaxSize().background(color.copy(alpha = .25f)), contentAlignment = Alignment.Center) { Icon(Ico.Playlists, null, tint = color) }
     else Picture(items.first().thumb, items.first().type, Modifier.fillMaxSize())
@@ -74,7 +74,7 @@ private fun Cover(p: Playlist, items: List<Item>, modifier: Modifier) = Box(modi
 }
 
 /** Moves the row under the finger; rows are recognised by their String key. */
-private class Dragging(val list: LazyListState, val move: (String, String) -> Unit) {
+class Dragging(val list: LazyListState, val move: (String, String) -> Unit) {
     var key by mutableStateOf<String?>(null)
     var offset by mutableFloatStateOf(0f)
 
@@ -108,12 +108,15 @@ private fun PlaylistPage(p: Playlist, items: List<Item>, app: AppState) {
     var menu by remember { mutableStateOf(false) }
     val selecting = app.selection.isNotEmpty()
     val toggle = { i: Item -> app.selection = if (i.id in app.selection) app.selection - i.id else app.selection + i.id }
+    // A playlist of songs plays like music, not like videos.
+    val play = { start: Item?, shuffle: Boolean -> if (items.all { it.isSong }) app.playSongs(ctx, order, start, shuffle) else app.play(ctx, order, start, shuffle) }
 
     Column(Modifier.fillMaxSize()) {
         if (selecting) SelectionBar(app, items)
         else Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton({ app.openPlaylist = null }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back to playlists") }
             Spacer(Modifier.weight(1f))
+            TextButton({ app.addingTo = p.id }, Modifier.testTag("add-to")) { Icon(Icons.Filled.Add, null); Spacer(Modifier.width(4.dp)); Text("Add") }
             Box {
                 IconButton({ menu = true }) { Icon(Icons.Filled.MoreVert, "Playlist options") }
                 DropdownMenu(menu, { menu = false }) {
@@ -135,20 +138,20 @@ private fun PlaylistPage(p: Playlist, items: List<Item>, app: AppState) {
                     }
                     Spacer(Modifier.height(14.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Button({ app.play(ctx, order) }, Modifier.weight(1f).height(48.dp).testTag("play-all"), enabled = items.isNotEmpty(), shape = MaterialTheme.shapes.medium) { Icon(Icons.Filled.PlayArrow, null); Spacer(Modifier.width(6.dp)); Text("Play all") }
-                        OutlinedButton({ app.play(ctx, order, shuffle = true) }, Modifier.weight(1f).height(48.dp), enabled = items.isNotEmpty(), shape = MaterialTheme.shapes.medium) { Icon(Ico.Shuffle, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Shuffle") }
+                        Button({ play(null, false) }, Modifier.weight(1f).height(48.dp).testTag("play-all"), enabled = items.isNotEmpty(), shape = MaterialTheme.shapes.medium) { Icon(Icons.Filled.PlayArrow, null); Spacer(Modifier.width(6.dp)); Text("Play all") }
+                        OutlinedButton({ play(null, true) }, Modifier.weight(1f).height(48.dp), enabled = items.isNotEmpty(), shape = MaterialTheme.shapes.medium) { Icon(Ico.Shuffle, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Shuffle") }
                     }
                 }
             }
             if (items.isEmpty()) item(key = 1, contentType = "header") {
-                Empty(Ico.Playlists, "Nothing here yet", if (p.rule.enabled) "Matching downloads will show up here by themselves." else "Hold an item in your library, then tap Add to playlist.")
+                Empty(Ico.Playlists, "Nothing here yet", if (p.rule.enabled) "Matching downloads will show up here by themselves." else "Tap Add to pick from your library.")
             }
             items(order, key = { it.id }, contentType = { "row" }) { i ->
                 val held = drag.key == i.id
                 ItemRow(
                     i, i.id in app.selection || held, selecting,
                     Modifier.zIndex(if (held) 1f else 0f).graphicsLayer { translationY = if (held) drag.offset else 0f },
-                    onClick = { if (selecting) toggle(i) else app.play(ctx, order, i) }, onLong = { toggle(i) },
+                    onClick = { if (selecting) toggle(i) else play(i, false) }, onLong = { toggle(i) },
                 ) {
                     Row {
                         ItemMenu(i, app, p.id)

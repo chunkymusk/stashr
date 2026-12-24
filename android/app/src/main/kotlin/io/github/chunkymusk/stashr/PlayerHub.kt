@@ -24,13 +24,21 @@ data class Now(
     val textOn: Boolean = false,
     val aspect: Float = 16f / 9f,
     val ended: Boolean = false,
-)
+    /** A music video that shows its cover instead of the picture. */
+    val cover: Boolean = false,
+) {
+    val showsVideo get() = Store.item(id)?.type == VIDEO && !cover
+}
 
 /** The screens' handle on the playback service. Main thread only. */
 object PlayerHub {
     val now = MutableStateFlow(Now())
     val controller = MutableStateFlow<MediaController?>(null)
     val error = MutableStateFlow<String?>(null)
+    private var shuffled = false
+    private var base = listOf<String>() // the order without shuffle
+    private var added = listOf<String>() // put in the queue by hand, these play first
+    private var covers = false
     private var connecting = false
     private val waiting = mutableListOf<(MediaController) -> Unit>()
 
@@ -70,13 +78,19 @@ object PlayerHub {
 
     private fun read(c: MediaController) {
         val size = c.videoSize
+        val id = c.currentMediaItem?.mediaId
+        if (id in added) added = added - id!!
+        val cover = covers && Store.item(id)?.let { it.isSong && it.type == VIDEO } == true
+        // Nobody sees the picture then, so the phone doesn't have to work for it.
+        if (cover != (C.TRACK_TYPE_VIDEO in c.trackSelectionParameters.disabledTrackTypes))
+            c.trackSelectionParameters = c.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, cover).build()
         now.value = Now(
-            id = c.currentMediaItem?.mediaId,
+            id = id,
             playing = c.isPlaying,
             buffering = c.playbackState == Player.STATE_BUFFERING,
             queue = List(c.mediaItemCount) { c.getMediaItemAt(it).mediaId },
             index = c.currentMediaItemIndex,
-            shuffle = c.shuffleModeEnabled,
+            shuffle = shuffled,
             repeat = c.repeatMode,
             speed = c.playbackParameters.speed,
             hasNext = c.hasNextMediaItem(),
@@ -84,23 +98,69 @@ object PlayerHub {
             textOn = c.currentTracks.isTypeSelected(C.TRACK_TYPE_TEXT),
             aspect = if (size.width > 0 && size.height > 0) size.width * size.pixelWidthHeightRatio / size.height else 16f / 9f,
             ended = c.playbackState == Player.STATE_ENDED,
+            cover = cover,
         )
     }
 
-    fun play(ctx: Context, items: List<Item>, start: Item? = null, shuffle: Boolean = false) {
+    fun play(ctx: Context, items: List<Item>, start: Item? = null, shuffle: Boolean = false, cover: Boolean = false) {
         if (items.isEmpty()) return
-        val first = if (start != null) items.indexOf(start).coerceAtLeast(0) else if (shuffle) items.indices.random() else 0
+        val first = start ?: if (shuffle) items.random() else items[0]
         with(ctx) { c ->
-            c.shuffleModeEnabled = shuffle
-            c.setMediaItems(items.map(PlaybackService::mediaItem), first, PlaybackService.startPosition(items[first].id))
+            covers = cover
+            shuffled = shuffle
+            base = items.map { it.id }
+            // What was queued by hand stays next, also when another list starts.
+            val queued = added.filter { it != first.id }.mapNotNull(Store::item)
+            val rest = items.filter { i -> queued.none { it.id == i.id } }
+            val order = Order.start(rest, first, queued, shuffle)
+            c.shuffleModeEnabled = false
+            c.setMediaItems(order.map(PlaybackService::mediaItem), order.indexOf(first), if (cover && first.isShortSong) 0 else PlaybackService.startPosition(first.id))
             c.prepare()
             c.play()
         }
     }
 
-    fun playNext(ctx: Context, items: List<Item>) = with(ctx) { c ->
-        if (c.mediaItemCount == 0) play(ctx, items)
-        else c.addMediaItems(c.currentMediaItemIndex + 1, items.map(PlaybackService::mediaItem))
+    fun playNext(ctx: Context, items: List<Item>) = queue(ctx, items, true)
+
+    /** Plays after the current one and whatever was queued before. */
+    fun addToQueue(ctx: Context, items: List<Item>) = queue(ctx, items, false)
+
+    private fun queue(ctx: Context, items: List<Item>, first: Boolean) = with(ctx) { c ->
+        val current = c.currentMediaItem?.mediaId ?: return@with play(ctx, items, cover = items.all { it.isSong })
+        val ids = items.map { it.id }.filter { it != current }
+        added = if (first) ids + (added - ids.toSet()) else (added - ids.toSet()) + ids
+        for (i in c.mediaItemCount - 1 downTo 0) if (c.getMediaItemAt(i).mediaId in added) c.removeMediaItem(i)
+        c.addMediaItems(c.currentMediaItemIndex + 1, added.mapNotNull(Store::item).map(PlaybackService::mediaItem))
+        read(c)
+    }
+
+    /** Shuffles what comes next. The song that plays isn't interrupted. */
+    fun shuffle(on: Boolean) = controller.value?.let { c ->
+        val current = Store.item(c.currentMediaItem?.mediaId) ?: return@let
+        shuffled = on
+        val all = (base + List(c.mediaItemCount) { c.getMediaItemAt(it).mediaId }).distinct().filter { it !in added }.mapNotNull(Store::item)
+        val order = Order.start(all, current, added.mapNotNull(Store::item), on)
+        val at = order.indexOf(current)
+        c.removeMediaItems(0, c.currentMediaItemIndex)
+        c.removeMediaItems(1, c.mediaItemCount)
+        c.addMediaItems(order.drop(at + 1).map(PlaybackService::mediaItem))
+        c.addMediaItems(0, order.take(at).map(PlaybackService::mediaItem))
+        read(c)
+    }
+
+    fun move(from: Int, to: Int) = controller.value?.moveMediaItem(from, to)
+
+    fun remove(index: Int) = controller.value?.let { c ->
+        val id = c.getMediaItemAt(index).mediaId
+        base = base - id
+        added = added - id
+        c.removeMediaItem(index)
+    }
+
+    /** Switches a music video between its cover and its picture. */
+    fun showCover(on: Boolean) = controller.value?.let { c ->
+        covers = on
+        read(c)
     }
 
     fun toggle() = controller.value?.let { c ->
@@ -126,12 +186,15 @@ object PlayerHub {
     }
 
     fun stop() = controller.value?.let { c ->
+        added = emptyList()
         c.pause()
         c.clearMediaItems()
     }
 
     /** Deleted items leave the queue too. */
     fun forget(ids: Set<String>) {
+        base = base - ids
+        added = added - ids
         val c = controller.value ?: return
         for (i in c.mediaItemCount - 1 downTo 0) if (c.getMediaItemAt(i).mediaId in ids) c.removeMediaItem(i)
     }

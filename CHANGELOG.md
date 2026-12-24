@@ -10,6 +10,11 @@ The big one: playlists, a player that keeps going while you browse, far more way
   however the channel spells its name. What you already have is added right away.
 - **Music collects itself.** Stashr recognises songs and music videos and puts them in a Music playlist. Don't want it? Delete the
   playlist or turn it off in Settings.
+- **Music section.** All your songs in one place, with covers, search and playlists you put together by ticking songs. Songs play in a bar
+  along the bottom with previous, play, next, shuffle and repeat. Music videos show their cover there, and one button shows the video.
+- **Queue.** "Add to queue" on any song or video. Drag to reorder, remove, or clear it.
+- **Simple on top, more when you want it.** Settings show what most people need; the rest is behind "More options", and search finds all of it.
+- **Filter by site** in the library, once you have downloads from more than one.
 - **Simple quality choice:** Max graphics (up to 4K), Default (1080p) or Fast (720p), instead of a list of resolutions.
 - **Add to playlist while downloading.** Pick or create a playlist next to the quality. A whole web playlist can become one of yours.
 - **Mini player.** Go back while something plays and it continues in the corner.
@@ -29,6 +34,8 @@ The big one: playlists, a player that keeps going while you browse, far more way
 - Audio files are up to 1 MB smaller, because covers are saved as JPG.
 
 ### Fixed
+- **Many sites failed with "Cannot read properties of undefined"**: SoundCloud, X, Dailymotion, Twitch clips, Bandcamp, Instagram, TED and others work again.
+- Big libraries scroll smoothly: with 2,000 items the library page opens about four times faster.
 - **MKV downloads failed at the last step** when covers were turned on.
 - **Downloading a second quality of the same video gave you the first file again.** Each quality now gets its own file.
 - **Fewer "graphics driver" errors on Windows.** On first launch Stashr plays a tiny hidden test clip, and if the graphics

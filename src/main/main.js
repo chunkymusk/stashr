@@ -45,7 +45,8 @@ protocol.registerSchemesAsPrivileged([
   { scheme: stream.SCHEME, privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true } },
 ]);
 
-app.setAppUserModelId('app.fetchly.desktop');
+// Running from source gets its own id: sharing it makes Windows show Electron's logo for the installed app.
+app.setAppUserModelId(app.isPackaged ? 'app.fetchly.desktop' : 'app.stashr.dev');
 
 function send(channel, payload) {
   if (win && !win.isDestroyed()) win.webContents.send(channel, payload);

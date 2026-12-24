@@ -179,8 +179,43 @@ class FlowTest {
         assertTrue(finish(song).music)
         assertEquals(listOf(song.id), Store.playlists.value.first { it.name == "Music" }.itemIds)
         see(By.res("tab-playlists")).click()
-        see(By.text("Music"))
+        see(By.desc("Play Music"))
+        // The same song as a video: in the Music section it plays with its cover
+        val clip = job("Song%20(Official%20Audio).mp4", VIDEO)
+        Downloads.add(listOf(clip))
+        assertTrue(finish(clip).music)
+        see(By.res("tab-music")).click()
+        see(By.res("music-play"))
         shot("15-music")
+        inst.runOnMainSync { PlayerHub.play(ctx, listOf(Store.item(clip.id)!!, Store.item(song.id)!!), cover = true) }
+        until("the clip plays", 30) { PlayerHub.now.value.run { playing && id == clip.id } }
+        assertTrue("with its cover", PlayerHub.now.value.cover)
+        see(By.res("mini")).click()
+        see(By.res("toggle"))
+        shot("17-cover")
+        see(By.res("cover")).click()
+        until("picture", 10) { PlayerHub.now.value.showsVideo }
+        see(By.res("cover")).click()
+        until("cover again", 10) { PlayerHub.now.value.cover }
+        // What is queued by hand plays next, in the order it was added, also with shuffle
+        val others = Store.library.value.filter { it.type == AUDIO && it.id != song.id }.take(2)
+        assertEquals(2, others.size)
+        inst.runOnMainSync { PlayerHub.addToQueue(ctx, listOf(others[0])); PlayerHub.addToQueue(ctx, listOf(others[1])) }
+        until("queued", 10) { PlayerHub.now.value.queue == listOf(clip.id, others[0].id, others[1].id, song.id) }
+        shot("18-queue")
+        inst.runOnMainSync { PlayerHub.shuffle(true) }
+        until("shuffled", 10) { PlayerHub.now.value.run { shuffle && queue.take(3) == listOf(clip.id, others[0].id, others[1].id) && playing } }
+        inst.runOnMainSync { PlayerHub.shuffle(false); PlayerHub.controller.value!!.seekToNextMediaItem() }
+        until("next is the queued one", 10) { PlayerHub.now.value.id == others[0].id }
+        inst.runOnMainSync { PlayerHub.stop() }
+        device.pressBack()
+        // One tap plays a song in the bar, without leaving the list
+        see(By.res("tab-music")).click()
+        see(By.res("music-play")).click()
+        see(By.res("mini"))
+        until("plays", 20) { PlayerHub.now.value.playing }
+        assertFalse(device.hasObject(By.res("player")))
+        inst.runOnMainSync { PlayerHub.stop() }
     }
 
     @Test fun f_pauseResumeAndCancel() {
@@ -249,12 +284,13 @@ class FlowTest {
 
     @Test fun j_deleteRemovesTheFile() {
         val item = Store.library.value.last()
+        val before = Store.library.value.size
         launch()
         see(By.res("tab-library")).click()
         see(By.descContains("More options for")).click()
         see(By.text("Delete")).click()
         see(By.res("confirm")).click()
-        until("one less", 10) { Store.library.value.size < 6 }
+        until("one less", 10) { Store.library.value.size == before - 1 }
         assertFalse(Store.library.value.isEmpty() && MediaFiles.exists(ctx, item.uri))
         val left = Store.library.value.map { it.id }.toSet()
         until("no playlist points at it", 10) { Store.playlists.value.all { p -> p.itemIds.all { it in left } } }

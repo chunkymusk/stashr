@@ -47,7 +47,7 @@
     ['Ocean drone footage — Faroe Islands', 'Skyline Studio', 'Youtube', 'video', 'mp4', 497, 368e6, '#06b6d4', '#164e63', 1],
   ].map(([title, uploader, extractor, type, ext, duration, size, a, b, s], i) => ({
     id: id(), title, uploader, extractor, type, ext, duration, size, url: `https://example.com/watch/${i}`,
-    thumbnail: art(a, b, s), thumbUrl: art(a, b, s), fileUrl: '', favorite: i % 3 === 0, watched: i === 2, position: [300, 1500, 0, 0, 0, 900, 0, 0][i], lastPlayedAt: [now - H, now - 3 * H, 0, 0, 0, now - 5 * H, 0, 0][i],
+    thumbnail: art(a, b, s), thumbUrl: art(a, b, s), fileUrl: '', favorite: i % 3 === 0, music: i === 0 || i === 6, watched: i === 2, position: [300, 1500, 0, 0, 0, 900, 0, 0][i], lastPlayedAt: [now - H, now - 3 * H, 0, 0, 0, now - 5 * H, 0, 0][i],
     tech: type === 'video' ? { width: [3840, 0, 1920, 1280, 0, 2560, 0, 3840][i], height: [2160, 0, 1080, 720, 0, 1440, 0, 2160][i], fps: 30, vcodec: 'h264', acodec: 'aac', bitrate: 8200 } : { acodec: 'mp3', bitrate: 320 }, filePath: `C:\\Users\\you\\Downloads\\Stashr\\${title}.${ext}`, addedAt: now - i * 7 * H - 5 * 60000, missing: false,
   }));
 

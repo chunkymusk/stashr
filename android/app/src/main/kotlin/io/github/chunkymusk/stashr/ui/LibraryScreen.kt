@@ -54,11 +54,15 @@ fun LibraryScreen(app: AppState) {
                 VIDEO, AUDIO -> it.type == filter
                 "starred" -> it.starred
                 "unwatched" -> !it.watched
-                else -> true
+                "all" -> true
+                else -> Sites.of(it.pageUrl) == filter.removePrefix("site:")
             }
         }
         sorted(search(kept, query), settings.sort)
     }
+    // Sites join the filters once there is more than one.
+    val sites = remember(library) { library.groupingBy { Sites.of(it.pageUrl) }.eachCount().filterKeys { it.isNotEmpty() }.entries.sortedByDescending { it.value }.map { it.key }.takeIf { it.size > 1 }.orEmpty() }
+    LaunchedEffect(sites) { if (filter.startsWith("site:") && filter.removePrefix("site:") !in sites) filter = "all" }
     val unfinished = remember(library) { library.filter { it.position > 5000 }.sortedByDescending { it.lastPlayed }.take(10) }
     val grid = settings.libraryView == "grid"
     val selecting = app.selection.isNotEmpty()
@@ -98,7 +102,7 @@ fun LibraryScreen(app: AppState) {
                         shape = MaterialTheme.shapes.large, leadingIcon = { Icon(Icons.Filled.Search, null) },
                         trailingIcon = { if (query.isNotEmpty()) IconButton({ query = "" }) { Icon(Icons.Filled.Clear, "Clear search") } },
                     )
-                    Choices(listOf("all" to "All", VIDEO to "Video", AUDIO to "Audio", "starred" to "Starred", "unwatched" to "Unwatched"), filter, Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) { filter = it }
+                    Choices(listOf("all" to "All", VIDEO to "Video", AUDIO to "Audio", "starred" to "Starred", "unwatched" to "Unwatched") + sites.map { "site:$it" to it }, filter, Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) { filter = it }
                 }
             }
             if (settings.showContinue && unfinished.isNotEmpty() && query.isEmpty() && filter == "all" && !selecting) item(span = { GridItemSpan(maxLineSpan) }) {

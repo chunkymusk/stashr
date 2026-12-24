@@ -75,7 +75,7 @@ const RULES = {
   font: oneOf('system', 'readable', 'serif', 'mono'),
   uiScale: wholeNumber(80, 140),
   sidebar: oneOf('full', 'compact'),
-  startPage: oneOf('download', 'library', 'last'),
+  startPage: oneOf('download', 'library', 'music', 'last'),
   showContinue: bool,
   showBadges: bool,
   showDetails: bool,

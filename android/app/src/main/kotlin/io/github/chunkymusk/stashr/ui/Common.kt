@@ -8,7 +8,9 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -21,7 +23,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -32,6 +36,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
 import io.github.chunkymusk.stashr.*
 import java.io.File
@@ -133,6 +138,7 @@ fun ItemMenu(item: Item, app: AppState, playlistId: String? = null) {
             @Composable fun entry(label: String, icon: ImageVector, action: () -> Unit) =
                 DropdownMenuItem({ Text(label) }, { open = false; action() }, leadingIcon = { Icon(icon, null) })
             entry("Play next", Ico.PlaylistAdd) { PlayerHub.playNext(ctx, listOf(item)); app.say("Playing next") }
+            entry("Add to queue", Ico.Rows) { PlayerHub.addToQueue(ctx, listOf(item)); app.say("Added to the queue") }
             entry("Add to playlist", Ico.Playlists) { app.pickPlaylistFor = setOf(item.id) }
             entry(if (item.starred) "Remove star" else "Star", if (item.starred) Ico.StarOutline else Icons.Filled.Star) { Store.editItem(item.id) { it.copy(starred = !it.starred) } }
             entry(if (item.watched) "Mark as unwatched" else "Mark as watched", Icons.Filled.Check) { Store.editItem(item.id) { it.copy(watched = !it.watched, position = 0) } }
@@ -281,11 +287,25 @@ fun RenameDialog(item: Item, onClose: () -> Unit) {
 fun QueueList(now: Now, modifier: Modifier = Modifier) {
     val library by Store.library.flow.collectAsState()
     val byId = remember(library) { library.associateBy { it.id } }
-    LazyColumn(modifier) {
-        items(now.queue.size) { i ->
-            val item = byId[now.queue[i]] ?: return@items
-            ItemRow(item, selected = i == now.index, selecting = false, onClick = { PlayerHub.controller.value?.run { seekTo(i, PlaybackService.startPosition(item.id)); play() } }, onLong = {}) {
-                IconButton({ PlayerHub.controller.value?.removeMediaItem(i) }) { Icon(Icons.Filled.Clear, "Remove from queue", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+    var order by remember(now.queue) { mutableStateOf(now.queue) }
+    val list = rememberLazyListState(now.index)
+    val drag = remember(list) { Dragging(list) { from, to -> order = order.toMutableList().apply { add(indexOf(to), removeAt(indexOf(from))) } } }
+    LazyColumn(modifier, state = list) {
+        items(order, key = { it }, contentType = { "row" }) { id ->
+            val item = byId[id] ?: return@items
+            val held = drag.key == id
+            SongRow(
+                item, id == now.id, held, { PlayerHub.controller.value?.run { seekTo(now.queue.indexOf(id), PlaybackService.startPosition(id)); play() } }, {},
+                Modifier.zIndex(if (held) 1f else 0f).graphicsLayer { translationY = if (held) drag.offset else 0f },
+            ) {
+                if (id != now.id) IconButton({ PlayerHub.remove(now.queue.indexOf(id)) }) { Icon(Icons.Filled.Clear, "Remove from queue", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+                Icon(Ico.Drag, "Drag to reorder", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(40.dp).padding(8.dp).pointerInput(id, now.queue) {
+                    detectDragGestures(
+                        onDragStart = { drag.key = id; drag.offset = 0f },
+                        onDragEnd = { drag.key = null; PlayerHub.move(now.queue.indexOf(id), order.indexOf(id)) },
+                        onDragCancel = { drag.key = null; order = now.queue },
+                    ) { change, amount -> change.consume(); drag.by(amount.y) }
+                })
             }
         }
     }

@@ -78,14 +78,14 @@ class MainActivity : ComponentActivity() {
         App.visible = false
         turnSensor.disable()
         // A video nobody can see stops, unless the user asked for background sound.
-        if (!Store.settings.value.backgroundVideo && Store.item(PlayerHub.now.value.id)?.type == VIDEO && !isChangingConfigurations) PlayerHub.controller.value?.pause()
+        if (!Store.settings.value.backgroundVideo && PlayerHub.now.value.showsVideo && !isChangingConfigurations) PlayerHub.controller.value?.pause()
         super.onStop()
     }
 
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
         val now = PlayerHub.now.value
-        if (Store.settings.value.pip && now.playing && app.playerOpen && Store.item(now.id)?.type == VIDEO) enterPip()
+        if (Store.settings.value.pip && now.playing && app.playerOpen && now.showsVideo) enterPip()
     }
 
     fun enterPip() {
@@ -101,7 +101,7 @@ class MainActivity : ComponentActivity() {
 
     private val turning = Turning { sideways ->
         val now = PlayerHub.now.value
-        val wideVideo = Store.item(now.id)?.type == VIDEO && now.aspect >= 1
+        val wideVideo = now.showsVideo && now.aspect >= 1
         val phone = resources.configuration.smallestScreenWidthDp < 600
         val allowed = PhoneSettings.System.getInt(contentResolver, PhoneSettings.System.ACCELEROMETER_ROTATION, 0) == 1 // the phone's own Auto rotate switch
         if (app.playerOpen && wideVideo && phone && allowed && !app.inPip) app.fullscreen = sideways
@@ -140,7 +140,7 @@ private fun MainActivity.Root(app: AppState) {
     val now by PlayerHub.now.collectAsState()
     val error by PlayerHub.error.collectAsState()
     val jobs by Store.jobs.flow.collectAsState()
-    val full = app.playerOpen && app.fullscreen && Store.item(now.id)?.type == VIDEO
+    val full = app.playerOpen && app.fullscreen && now.showsVideo
     LaunchedEffect(full) { applyFullscreen(full) }
     LaunchedEffect(app.playerOpen) { watchTurning(app.playerOpen) }
     LaunchedEffect(error) { error?.let { PlayerHub.error.value = null; app.say(it) } }
@@ -149,7 +149,7 @@ private fun MainActivity.Root(app: AppState) {
     if (app.inPip) return Box(Modifier.fillMaxSize().background(Color.Black)) { VideoSurface(Modifier.fillMaxSize()) }
 
     BackHandler(app.canGoBack) { app.back() }
-    val tabs = listOf(Tab("download", "Download", Ico.Download), Tab("library", "Library", Ico.Library), Tab("playlists", "Playlists", Ico.Playlists), Tab("settings", "Settings", Icons.Filled.Settings))
+    val tabs = listOf(Tab("download", "Download", Ico.Download), Tab("library", "Library", Ico.Library), Tab("music", "Music", Ico.Music), Tab("playlists", "Playlists", Ico.Playlists), Tab("settings", "Settings", Icons.Filled.Settings))
     val active = jobs.count { it.status == Status.RUNNING || it.status == Status.QUEUED }
     val go = { t: Tab -> if (app.tab == t.key) app.openPlaylist = null; app.selection = emptySet(); app.tab = t.key }
     val icon: @Composable (Tab) -> Unit = { t ->
@@ -180,6 +180,7 @@ private fun MainActivity.Root(app: AppState) {
                 Box(Modifier.padding(pad).consumeWindowInsets(pad).imePadding()) {
                     when (app.tab) {
                         "library" -> LibraryScreen(app)
+                        "music" -> MusicScreen(app)
                         "playlists" -> PlaylistsScreen(app)
                         "settings" -> SettingsScreen(app)
                         else -> DownloadScreen(app)
@@ -194,6 +195,7 @@ private fun MainActivity.Root(app: AppState) {
     app.found?.let { DownloadSheet(it, app) }
     app.pickPlaylistFor?.let { AddToPlaylistDialog(it, app) }
     app.editPlaylist?.let { PlaylistDialog(it) { app.editPlaylist = null; app.selection = emptySet() } }
+    Store.playlists.flow.collectAsState().value.find { it.id == app.addingTo }?.let { AddItemsDialog(it, app) }
     app.renaming?.let { RenameDialog(it) { app.renaming = null } }
     app.deleting?.let { ids ->
         Confirm(if (ids.size == 1) "Delete this file?" else "Delete ${ids.size} files?", "This also removes ${if (ids.size == 1) "it" else "them"} from your phone.", { app.deleting = null }) { app.delete(this, ids) }

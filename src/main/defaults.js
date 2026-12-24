@@ -15,7 +15,7 @@ function defaultSettings() {
     font: 'system', // system | readable | serif | mono
     uiScale: 100, // percent, 80 to 140
     sidebar: 'full', // full | compact
-    startPage: 'download', // download | library | last
+    startPage: 'download', // download | library | music | last
     showContinue: true,
     showBadges: true,
     showDetails: true,

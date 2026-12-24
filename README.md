@@ -19,7 +19,7 @@
 
 ---
 
-> **Version 2.0.** Playlists, a mini player, new looks and an Android app. See the [changelog](CHANGELOG.md).
+> **Version 2.0.** Playlists, a Music section, a mini player, new looks and an Android app. See the [changelog](CHANGELOG.md).
 
 ## Features
 
@@ -31,6 +31,11 @@
 - **Self-healing downloads.** If an attempt fails, Stashr retries on its own: without browser cookies, with other site clients, with any working format, and finally with a freshly updated engine. If your download folder is blocked (for example by macOS privacy settings), it saves to Movies/Videos → Stashr instead and tells you.
 - **Fast and small.** Parallel fragment downloads beat per-connection throttling, and "Smaller files" (on by default) picks AV1/VP9, about half the size of H.264 at the same quality.
 - **Check downloads.** Settings → About runs a real test of the engine, video tools, your save folder and YouTube.
+
+**Music**
+
+- **A place for songs.** Songs and music videos are collected by themselves and play with their cover, in a bar along the bottom.
+- **Queue and playlists.** Tick songs to make a playlist, add to the queue, drag to reorder.
 
 **Playlists**
 - **Make your own**, drag to reorder, play all or shuffle, and export them for other players.

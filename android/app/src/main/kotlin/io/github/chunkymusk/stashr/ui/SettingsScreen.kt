@@ -1,11 +1,15 @@
 package io.github.chunkymusk.stashr.ui
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -28,28 +32,30 @@ fun SettingsScreen(app: AppState) {
     Column(Modifier.fillMaxSize()) {
         PageTitle("Settings")
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 32.dp)) {
-            Section("Look") {
+            Section("Look", {
+                Pick("Corners", listOf("sharp" to "Sharp", "rounded" to "Rounded", "soft" to "Soft"), s.corners) { v -> set { it.copy(corners = v) } }
+                Pick("Text size", listOf(85 to "Small", 100 to "Normal", 115 to "Large", 130 to "Largest"), s.textScale) { v -> set { it.copy(textScale = v) } }
+                Pick("Open Stashr on", listOf("download" to "Download", "library" to "Library", "music" to "Music", "playlists" to "Playlists"), s.startTab) { v -> set { it.copy(startTab = v) } }
+                Pick("Library columns", listOf(1, 2, 3, 4).map { it to "$it" }, s.columns) { v -> set { it.copy(columns = v) } }
+                Toggle("Show “Continue”", "Things you started, at the top of the library", s.showContinue) { v -> set { it.copy(showContinue = v) } }
+            }) {
                 Pick("Theme", listOf("system" to "Same as phone", "light" to "Light", "dark" to "Dark"), s.theme) { v -> set { it.copy(theme = v) } }
                 Pick("Colors", paletteNames.toList(), s.palette) { v -> set { it.copy(palette = v) } }
                 Labeled("Accent") { Swatches(accents, s.accent) { v -> set { it.copy(accent = v) } } }
-                Pick("Corners", listOf("sharp" to "Sharp", "rounded" to "Rounded", "soft" to "Soft"), s.corners) { v -> set { it.copy(corners = v) } }
-                Pick("Text size", listOf(85 to "Small", 100 to "Normal", 115 to "Large", 130 to "Largest"), s.textScale) { v -> set { it.copy(textScale = v) } }
-                Pick("Open Stashr on", listOf("download" to "Download", "library" to "Library", "playlists" to "Playlists"), s.startTab) { v -> set { it.copy(startTab = v) } }
-                Pick("Library columns", listOf(1, 2, 3, 4).map { it to "$it" }, s.columns) { v -> set { it.copy(columns = v) } }
-                Toggle("Show “Continue”", "Things you started, at the top of the library", s.showContinue) { v -> set { it.copy(showContinue = v) } }
             }
-            Section("Downloads") {
-                Pick("Video quality", listOf("best" to "Max graphics", "1080" to "Default (1080p)", "720" to "Fast (720p)"), s.quality, "Max graphics is the best a video has, up to 4K, with bigger files.") { v -> set { it.copy(quality = v) } }
-                Toggle("Collect music by itself", "Songs and music videos go into a Music playlist", s.autoMusic) { v -> set { it.copy(autoMusic = v) } }
+            Section("Downloads", {
                 Pick("Video type", listOf("compatible" to "Compatible", "efficient" to "Smaller files"), s.codec, "Compatible plays on every phone. Smaller files need a newer phone, about 2021 or later.") { v -> set { it.copy(codec = v) } }
-                Pick("Save to", listOf("downloads" to "Download/Stashr", "media" to "Movies and Music"), s.saveTo, "Files stay on your phone if you uninstall Stashr.") { v -> set { it.copy(saveTo = v) } }
                 Pick("At the same time", listOf(1, 2, 3, 4).map { it to "$it" }, s.parallel) { v -> set { it.copy(parallel = v) }; Downloads.pump() }
                 Pick("Speed limit", listOf("" to "None", "500K" to "500 KB/s", "1M" to "1 MB/s", "3M" to "3 MB/s", "10M" to "10 MB/s"), s.rateLimit) { v -> set { it.copy(rateLimit = v) } }
-                Toggle("Only on Wi-Fi", "Downloads wait while you use mobile data", s.wifiOnly) { v -> set { it.copy(wifiOnly = v) }; Downloads.pump() }
                 Toggle("Cover in audio files", "For MP3 and M4A", s.audioCover) { v -> set { it.copy(audioCover = v) } }
+                Toggle("Cut out sponsors", "Uses SponsorBlock, for YouTube", s.sponsorblock) { v -> set { it.copy(sponsorblock = v) } }
+            }) {
+                Pick("Video quality", listOf("best" to "Max graphics", "1080" to "Default (1080p)", "720" to "Fast (720p)"), s.quality, "Max graphics is the best a video has, up to 4K, with bigger files.") { v -> set { it.copy(quality = v) } }
+                Toggle("Collect music by itself", "Songs and music videos go into a Music playlist", s.autoMusic) { v -> set { it.copy(autoMusic = v) } }
+                Pick("Save to", listOf("downloads" to "Download/Stashr", "media" to "Movies and Music"), s.saveTo, "Files stay on your phone if you uninstall Stashr.") { v -> set { it.copy(saveTo = v) } }
+                Toggle("Only on Wi-Fi", "Downloads wait while you use mobile data", s.wifiOnly) { v -> set { it.copy(wifiOnly = v) }; Downloads.pump() }
                 Toggle("Subtitles", "Added to the video when the site has them", s.subtitles) { v -> set { it.copy(subtitles = v) } }
                 if (s.subtitles) Pick("Subtitle language", listOf("en" to "English", "es" to "Spanish", "fr" to "French", "de" to "German", "pt" to "Portuguese", "it" to "Italian", "ja" to "Japanese", "ko" to "Korean"), s.subLang) { v -> set { it.copy(subLang = v) } }
-                Toggle("Cut out sponsors", "Uses SponsorBlock, for YouTube", s.sponsorblock) { v -> set { it.copy(sponsorblock = v) } }
                 Toggle("Tell me when a download is done", null, s.notifyDone) { v -> set { it.copy(notifyDone = v) } }
             }
             Section("Player") {
@@ -115,10 +121,23 @@ fun UpdateButton(v: NewVersion, app: AppState) {
     }, enabled = progress == null) { Text(progress?.let { "${(it * 100).toInt()}%" } ?: "Update now") }
 }
 
+/** What most people need, with the rest behind "More options". */
 @Composable
-private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) {
+private fun Section(title: String, more: (@Composable ColumnScope.() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
+    var open by rememberSaveable(title) { mutableStateOf(false) }
     Text(title, Modifier.padding(top = 16.dp, bottom = 8.dp), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
-    Card(colors = CardDefaults.cardColors(MaterialTheme.colorScheme.surfaceContainerLow)) { Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), content = content) }
+    Card(colors = CardDefaults.cardColors(MaterialTheme.colorScheme.surfaceContainerLow)) {
+        Column(Modifier.fillMaxWidth().animateContentSize().padding(horizontal = 16.dp, vertical = 6.dp)) {
+            content()
+            if (more != null) {
+                if (open) more()
+                TextButton({ open = !open }, contentPadding = PaddingValues(0.dp)) {
+                    Text(if (open) "Fewer options" else "More options")
+                    Icon(if (open) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown, null, Modifier.padding(start = 4.dp))
+                }
+            }
+        }
+    }
 }
 
 @Composable

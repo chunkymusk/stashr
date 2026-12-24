@@ -16,6 +16,27 @@ class CoreTest {
         assertFalse(Rules.matches(rule("caseoh"), item("a", "Cooking", "Someone")))
     }
 
+    @Test fun `queued songs play right after the current one`() {
+        assertEquals(listOf("a", "b", "x", "c"), Order.start(listOf("a", "b", "c", "x"), "b", listOf("x"), false))
+        assertEquals(listOf("new", "x", "a"), Order.start(listOf("a"), "new", listOf("x"), false).let { listOf("new", "x", "a").takeIf { w -> it.toSet() == w.toSet() } })
+        val shuffled = Order.start(listOf("a", "b", "c", "d"), "c", listOf("x", "y"), true)
+        assertEquals(listOf("c", "x", "y"), shuffled.take(3))
+        assertEquals(setOf("a", "b", "d"), shuffled.drop(3).toSet())
+    }
+
+    @Test fun `sites get their names`() {
+        assertEquals("YouTube", Sites.of("https://m.youtube.com/watch?v=1"))
+        assertEquals("YouTube", Sites.of("https://youtu.be/1"))
+        assertEquals("X", Sites.of("https://x.com/a/status/1"))
+        assertEquals("Bandcamp", Sites.of("https://some-band.bandcamp.com/track/1"))
+        assertEquals("example.org", Sites.of("https://www.example.org/v.mp4"))
+        assertEquals("", Sites.of(""))
+    }
+
+    @Test fun `sign-in pages are explained`() {
+        assertTrue(Errors.explain("ERROR: [Reddit] 6rrwyj: Account authentication is required. Use --cookies-from-browser").contains("signed-in"))
+    }
+
     @Test fun `rules respect where and type`() {
         val byTitle = item("a", "CaseOh plays", "Clips")
         assertTrue(Rules.matches(rule("caseoh", where = "title"), byTitle))

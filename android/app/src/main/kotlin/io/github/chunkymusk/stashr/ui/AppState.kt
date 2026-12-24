@@ -34,6 +34,7 @@ class AppState(val scope: CoroutineScope) {
     var selection by mutableStateOf(setOf<String>())
     var pickPlaylistFor by mutableStateOf<Set<String>?>(null)
     var editPlaylist by mutableStateOf<EditPlaylist?>(null)
+    var addingTo by mutableStateOf<String?>(null)
     var deletePlaylist by mutableStateOf<Playlist?>(null)
     var renaming by mutableStateOf<Item?>(null)
     var deleting by mutableStateOf<Set<String>?>(null)
@@ -90,9 +91,12 @@ class AppState(val scope: CoroutineScope) {
         find(link)
     }
 
-    fun play(ctx: Context, items: List<Item>, start: Item? = null, shuffle: Boolean = false, open: Boolean = true) {
+    /** Songs start in the bar at the bottom, so browsing goes on. */
+    fun playSongs(ctx: Context, items: List<Item>, start: Item? = null, shuffle: Boolean = false) = play(ctx, items, start, shuffle, open = false, cover = true)
+
+    fun play(ctx: Context, items: List<Item>, start: Item? = null, shuffle: Boolean = false, open: Boolean = true, cover: Boolean = false) {
         if (start != null && !MediaFiles.exists(ctx, start.uri)) return say("This file is no longer on your phone")
-        PlayerHub.play(ctx, items, start, shuffle)
+        PlayerHub.play(ctx, items, start, shuffle, cover)
         playerOpen = open
     }
 

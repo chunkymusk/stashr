@@ -76,7 +76,7 @@ class PlaybackService : MediaSessionService() {
         Store.editItem(id) {
             val length = (it.duration * 1000).toLong()
             val atEnd = finished || (length > 30_000 && position > length * 95 / 100)
-            it.copy(position = if (atEnd) 0 else position, watched = it.watched || atEnd, lastPlayed = System.currentTimeMillis())
+            it.copy(position = if (atEnd || (it.isShortSong && it.type == AUDIO)) 0 else position, watched = it.watched || atEnd, lastPlayed = System.currentTimeMillis())
         }
     }
 
@@ -97,7 +97,7 @@ class PlaybackService : MediaSessionService() {
     companion object {
         fun startPosition(id: String?): Long {
             val item = Store.item(id) ?: return 0
-            return if (Store.settings.value.resume && item.position > 5000) item.position else 0
+            return if (Store.settings.value.resume && !(item.isShortSong && item.type == AUDIO) && item.position > 5000) item.position else 0
         }
 
         fun mediaItem(item: Item): MediaItem = MediaItem.Builder()

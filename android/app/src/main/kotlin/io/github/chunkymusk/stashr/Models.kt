@@ -21,7 +21,12 @@ data class Item(
     val watched: Boolean = false,
     val starred: Boolean = false,
     val music: Boolean = false,
-)
+) {
+    val isSong get() = type == AUDIO || music
+
+    /** Songs start from the beginning; long mixes and podcasts keep their place. */
+    val isShortSong get() = isSong && duration > 0 && duration < 900
+}
 
 const val VIDEO = "video"
 const val AUDIO = "audio"
@@ -73,7 +78,7 @@ data class Settings(
     val accent: String = "#10b981",
     val corners: String = "rounded", // sharp | rounded | soft
     val textScale: Int = 100,
-    val startTab: String = "download",
+    val startTab: String = "download", // download | library | music | playlists
     val libraryView: String = "grid", // grid | list
     val columns: Int = 2,
     val showContinue: Boolean = true,

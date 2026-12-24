@@ -212,11 +212,12 @@ function humanizeError(line) {
   if (/Sign in to confirm you.re not a bot/i.test(msg))
     return 'YouTube wants proof you’re not a bot, which often happens on VPNs and shared networks. Switch VPN server or network, or turn on Settings → Network → Use cookies from browser.';
   if (/HTTP Error 4(04|10)\b/i.test(msg)) return 'Nothing was found at this link (404). Check that it’s complete.';
+  if (/IP address is blocked/i.test(msg)) return 'The site blocks this video for your connection. Try another network.';
   if (/HTTP Error 403|Forbidden/i.test(msg)) return 'The site refused the download after several attempts. Try again later.';
   if (/Requested format is not available/i.test(msg)) return 'That quality isn’t available for this video.';
   if (/Could not copy .*cookie|cookies? database|Failed to decrypt|keyring|DPAPI/i.test(msg)) return 'Couldn’t read cookies from your browser.';
-  if (/only works when logged-in|login required|logged in|account credentials|requires authentication/i.test(msg))
-    return 'This video needs a signed-in account on the site, so it can’t be downloaded anonymously.';
+  if (/logged[- ]in|login required|account credentials|requires authentication|authentication is required|--cookies/i.test(msg))
+    return 'This site only shows this video to people who are signed in. Sign in there with your browser, then turn on Settings → Network → Use cookies from browser.';
   if (/Operation not permitted|Permission denied|Access is denied|WinError 5\b|EPERM|EACCES/i.test(msg))
     return 'Stashr isn’t allowed to save to that folder. Pick another folder in Settings → Downloads.';
   if (/Unable to download webpage|getaddrinfo|timed out|Connection reset|Network is unreachable/i.test(msg))
@@ -337,7 +338,7 @@ function pickThumb(e) {
 }
 
 function sizeOf(f) {
-  return f.filesize || f.filesize_approx || 0;
+  return !f ? 0 : f.filesize || f.filesize_approx || 0;
 }
 
 /** Sizes of the converted audio formats, worked out from the length (MP3, FLAC and WAV are re-encoded). */

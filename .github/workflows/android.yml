@@ -30,6 +30,9 @@ jobs:
       - name: Unit tests and emulator builds
         working-directory: android
         run: gradle --console=plain -Pabis=x86_64 testDebugUnitTest assembleDebug assembleDebugAndroidTest
+      - name: The build for phones
+        working-directory: android
+        run: gradle --console=plain assembleRelease
       - uses: actions/upload-artifact@v4
         with:
           name: apks

@@ -12,6 +12,8 @@ import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
+import com.yausername.youtubedl_android.YoutubeDL
+import com.yausername.youtubedl_android.YoutubeDLRequest
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -203,6 +205,13 @@ class FlowTest {
         val found = Engine.lookup("$site/CaseOh_plays.mp4")
         assertTrue(found.title.contains("CaseOh"))
         Log.i("StashrTest", "engine $before -> ${Engine.version.value}")
+        // What YouTube needs: a JavaScript engine that runs here, and yt-dlp's scripts for it.
+        val report = runCatching {
+            YoutubeDL.execute(YoutubeDLRequest("$site/missing.mp4").addOption("--verbose"), "report", false, null).err
+        }.exceptionOrNull()?.message.orEmpty()
+        report.lines().filter { it.contains("runtimes") || it.contains("Optional libraries") || it.contains("exe versions") || it.contains("Python") }.forEach { Log.i("StashrTest", it) }
+        assertTrue(report, Regex("JS runtimes:.*quickjs-?[\\w.-]*\\d").containsMatchIn(report))
+        assertTrue(report, report.contains("yt_dlp_ejs"))
         // YouTube often refuses data-centre addresses, so this only reports what happened.
         val yt = runCatching { Engine.lookup("https://www.youtube.com/watch?v=jNQXAC9IVRw") }
         Log.i("StashrTest", "youtube: ${yt.map { "${it.title} ${it.qualities} ${it.sizes}" }.getOrElse { it.message ?: "" }}")

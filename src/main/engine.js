@@ -520,9 +520,9 @@ async function getInfoOnce(settings, url, { cookies, alt }) {
   return result;
 }
 
-const PROGRESS_PREFIX = 'FETCHLY|';
-const FILE_PREFIX = 'FETCHLY_FILE|';
-const META_PREFIX = 'FETCHLY_META|';
+const PROGRESS_PREFIX = 'STASHR|';
+const FILE_PREFIX = 'STASHR_FILE|';
+const META_PREFIX = 'STASHR_META|';
 const PLAN_PREFIX = 'STASHR_PLAN|';
 // Everything the library keeps for offline viewing, printed as one JSON line.
 const META_TEMPLATE = `${META_PREFIX}%(.{description,upload_date,view_count,like_count,comment_count,channel,uploader,channel_url,uploader_url,channel_follower_count,tags,categories,chapters,webpage_url,width,height,fps})j`;
@@ -573,6 +573,14 @@ async function getDetails(settings, url) {
  * yt-dlp arguments for a download. `strategy` loosens things step by step when an attempt fails:
  *  cookies: use browser cookies · alt: other site clients · simple: accept any working format
  */
+/** The file name pattern, with e.g. " (720p)" added when another version of the same video is already saved. */
+function outputTemplate(settings, job) {
+  const base = settings.filenameTemplate || '%(title)s [%(id)s].%(ext)s';
+  if (!job.nameTag) return base;
+  const tag = String(job.nameTag).replace(/[%\\/:*?"<>|]/g, '');
+  return base.replace(/\.%\(ext\)s$/, ` (${tag}).%(ext)s`);
+}
+
 function downloadArgs(job, settings, strategy = {}) {
   const { cookies = true, alt = false, simple = false, infoFile = null } = strategy;
   const a = [
@@ -593,7 +601,7 @@ function downloadArgs(job, settings, strategy = {}) {
     '--print', `after_move:${META_TEMPLATE}`,
     '-P', job.dir,
     '-P', `temp:${job.tempDir}`,
-    '-o', settings.filenameTemplate || '%(title)s [%(id)s].%(ext)s',
+    '-o', outputTemplate(settings, job),
     ...networkArgs(settings, { cookies }),
   ];
   if (alt) a.push('--extractor-args', ALT_CLIENTS);
@@ -604,7 +612,7 @@ function downloadArgs(job, settings, strategy = {}) {
 
   if (job.mode === 'audio') {
     a.push('-f', simple ? 'ba/b/bv*+ba' : audioSpec(job.audioFormat), '-x', '--audio-format', job.audioFormat || 'mp3', '--audio-quality', String(settings.audioQuality ?? '0'));
-    if (settings.embedThumbnail && !simple && !['wav'].includes(job.audioFormat)) a.push('--embed-thumbnail');
+    if (settings.embedThumbnail && !simple && !['wav'].includes(job.audioFormat)) a.push('--embed-thumbnail', '--convert-thumbnails', 'jpg'); // PNG covers add up to 1 MB per song
   } else {
     const container = job.container || 'mp4';
     if (simple) {
@@ -617,8 +625,9 @@ function downloadArgs(job, settings, strategy = {}) {
     // MP4 stays plain (one video + one audio track) so every Windows player
     // plays it with sound: an embedded cover image becomes a second video
     // track and chapters become a text track, which some players mishandle.
+    // MKV covers would need ffprobe, which isn't bundled: asking for one fails the whole download.
     if (container === 'mkv') {
-      if (settings.embedThumbnail) a.push('--embed-thumbnail');
+      a.push('--no-embed-thumbnail');
       if (settings.embedChapters) a.push('--embed-chapters');
     } else {
       a.push('--no-embed-chapters', '--no-embed-thumbnail');

@@ -582,6 +582,7 @@ function startApp() {
     // 1.3.1: browser cookies became opt-in for special cases only (they fail on most systems)
     if ((settings.get().brandVersion || 1) < 3) settings.patch({ brandVersion: 3, cookiesBrowser: 'none' });
     manager = new DownloadManager(() => settings.get(), {
+      savedVersions: (url) => library.store.get().filter((i) => i.url === url).map((i) => ({ type: i.type, quality: i.quality, ext: i.ext })),
       fallbackDirs: [path.join(app.getPath('videos'), 'Stashr'), path.join(app.getPath('home'), 'Stashr Downloads'), path.join(dataDir, 'Downloads')],
       updateEngine: async () => {
         if ((settings.get().ytdlpPath || '').trim()) return false;

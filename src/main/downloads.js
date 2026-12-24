@@ -45,13 +45,15 @@ class DownloadManager extends EventEmitter {
   /**
    * @param getSettings   returns current settings
    * @param opts.fallbackDirs  folders to save into when the chosen one is blocked
+   * @param opts.savedVersions  (url) => [{ type, quality, ext }] already in the library
    * @param opts.updateEngine  async () => boolean, refreshes yt-dlp (used once as a last resort)
    */
-  constructor(getSettings, { fallbackDirs = [], updateEngine = null } = {}) {
+  constructor(getSettings, { fallbackDirs = [], updateEngine = null, savedVersions = () => [] } = {}) {
     super();
     this.getSettings = getSettings;
     this.fallbackDirs = fallbackDirs;
     this.updateEngine = updateEngine;
+    this.savedVersions = savedVersions;
     this.engineRefreshed = false;
     this.jobs = new Map();
     this.procs = new Map();
@@ -93,12 +95,27 @@ class DownloadManager extends EventEmitter {
         filePath: '',
         createdAt: Date.now(),
       };
+      job.nameTag = this.versionTag(job);
       this.jobs.set(job.id, job);
       ids.push(job.id);
       this.emitUpdate(job, true);
     }
     this.pump();
     return ids;
+  }
+
+  /**
+   * The same video at another quality would get the same file name, and yt-dlp would then hand back
+   * the old file. Returns a tag for the name ("720p") when another version exists, otherwise ''.
+   */
+  versionTag(job) {
+    if (job.mode === 'audio') return '';
+    const others = [
+      ...this.savedVersions(job.url),
+      ...this.list().filter((j) => j !== job && j.url === job.url && !['error', 'canceled'].includes(j.status)).map((j) => ({ type: j.mode, quality: j.quality, ext: j.container })),
+    ];
+    const clash = others.some((o) => o.type === 'video' && (!o.ext || o.ext === job.container) && String(o.quality) !== job.quality);
+    return clash ? (job.quality === 'best' ? 'best' : `${job.quality}p`) : '';
   }
 
   pump() {

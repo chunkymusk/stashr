@@ -151,6 +151,10 @@ object Formats {
         return Result(o.str("filepath"), o.str("title"), uploaderOf(o), o.num("duration"), shortSide(o).toInt(), o.str("webpage_url"), (o["categories"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull })
     }
 
+    /** Every link in a text, each one once. */
+    fun allUrls(text: String?): List<String> =
+        Regex("https?://[^\\s<>\"]+", RegexOption.IGNORE_CASE).findAll(text.orEmpty()).map { it.value.trimEnd('.', ',', ')', ']', '!', ';') }.distinct().toList()
+
     /** Pulls the first link out of shared text such as "Look at this! https://…". */
     fun firstUrl(text: String?): String? =
         Regex("https?://[^\\s<>\"]+", RegexOption.IGNORE_CASE).find(text.orEmpty())?.value?.trimEnd('.', ',', ')', ']', '!', ';')

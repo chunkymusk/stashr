@@ -120,6 +120,7 @@ private fun PlaylistPage(p: Playlist, items: List<Item>, app: AppState) {
             Box {
                 IconButton({ menu = true }) { Icon(Icons.Filled.MoreVert, "Playlist options") }
                 DropdownMenu(menu, { menu = false }) {
+                    DropdownMenuItem({ Text("Add links") }, { menu = false; app.linksFor = p.id }, Modifier.testTag("add-links"), leadingIcon = { Icon(Ico.Paste, null) })
                     DropdownMenuItem({ Text("Edit") }, { menu = false; app.editPlaylist = EditPlaylist(p) }, leadingIcon = { Icon(Icons.Filled.Edit, null) })
                     DropdownMenuItem({ Text("Delete playlist") }, { menu = false; app.deletePlaylist = p }, leadingIcon = { Icon(Icons.Filled.Delete, null) })
                 }

@@ -28,6 +28,10 @@
       return false;
     }
   };
+  /** Every link in a text, each one once. */
+  const linksIn = (text) => [
+    ...new Set((String(text || '').match(/https?:\/\/[^\s<>"']+/gi) || []).map((u) => u.replace(/[.,;!)\]]+$/, '')).filter(isUrl)),
+  ];
   const cleanErr = (e) =>
     String((e && e.message) || e || 'Something went wrong')
       .replace(/^Error invoking remote method '[^']+':\s*/, '')
@@ -117,6 +121,7 @@
     sel: new Set(),
     selecting: false,
     drag: null,
+    batch: null, // several links being looked up
     setOpen: new Set(), // settings sections that show their extra options
     engine: null,
     engineProgress: null,
@@ -376,18 +381,113 @@
     e.preventDefault();
     fetchInfo(urlInput.value);
   });
+  // A one-line box would glue pasted lines together, so several links are taken out first.
+  urlInput.addEventListener('paste', (e) => {
+    const links = linksIn(e.clipboardData.getData('text'));
+    if (links.length < 2) return;
+    e.preventDefault();
+    fetchMany(links);
+  });
+  $('#many-links').addEventListener('click', () => linksDialog());
 
   $('#paste-btn').addEventListener('click', async () => {
     const text = await api.readClipboard();
     if (!text) return toast('Your clipboard is empty', 'info');
+    if (linksIn(text).length > 1) return fetchMany(linksIn(text));
     urlInput.value = text;
     if (isUrl(text)) fetchInfo(text);
     else toast('The clipboard doesn’t contain a link', 'error');
   });
 
+  /** A box for a whole list of links; they become one list to choose from. */
+  function linksDialog(playlist = null) {
+    const wrap = document.createElement('div');
+    wrap.className = 'dialog-backdrop';
+    wrap.innerHTML = `<div class="dialog links-dialog" role="dialog" aria-modal="true"><h3>${playlist ? `Add links to “${esc(playlist.name)}”` : 'Add many links'}</h3>
+      <textarea class="input" rows="9" placeholder="Paste your links here, one per line.\nVideos, songs and whole playlists all work." spellcheck="false"></textarea>
+      <div class="dialog-actions"><span class="links-count muted"></span><button class="btn btn-ghost" data-r="0">Cancel</button><button class="btn btn-primary" data-r="1" disabled>Load</button></div></div>`;
+    document.body.appendChild(wrap);
+    const box = $('textarea', wrap);
+    const ok = $('[data-r="1"]', wrap);
+    const count = () => {
+      const n = linksIn(box.value).length;
+      ok.disabled = !n;
+      ok.textContent = n > 1 ? `Load ${n} links` : 'Load';
+      $('.links-count', wrap).textContent = box.value.trim() && !n ? 'No links found yet' : '';
+    };
+    const done = (yes) => {
+      wrap.remove();
+      document.removeEventListener('keydown', onKey, true);
+      if (!yes) return;
+      setView('download');
+      fetchMany(linksIn(box.value), playlist?.id);
+    };
+    const onKey = (e) => {
+      if (e.key === 'Escape' || (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !ok.disabled)) {
+        e.preventDefault();
+        e.stopPropagation();
+        done(e.key === 'Enter');
+      }
+    };
+    document.addEventListener('keydown', onKey, true);
+    box.addEventListener('input', count);
+    wrap.addEventListener('mousedown', (e) => e.target === wrap && !box.value.trim() && done(false));
+    wrap.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-r]');
+      if (b) done(b.dataset.r === '1');
+    });
+    box.focus();
+  }
+
+  /** Looks up several links, a few at a time. One that fails doesn't hold up the others. */
+  async function fetchMany(links, playlistId = '') {
+    if (state.fetching) return toast('Still loading the last one', 'info');
+    if (!links.length) return;
+    hideClip();
+    urlInput.value = '';
+    const run = { total: links.length, done: 0, stop: false };
+    state.batch = run;
+    state.fetching = true;
+    state.info = null;
+    fetchBtn.disabled = true;
+    renderPreview();
+    const found = new Array(links.length).fill(null);
+    const failed = [];
+    let at = 0;
+    const work = async () => {
+      while (at < links.length && !run.stop) {
+        const n = at++;
+        try {
+          const info = await api.fetchInfo(links[n]);
+          found[n] = info.type === 'playlist' ? info.entries : [info];
+        } catch (err) {
+          failed.push({ url: links[n], error: cleanErr(err) });
+        }
+        run.done++;
+        const label = $('#batch-n');
+        if (label && !run.stop) label.textContent = `Loading ${run.done} of ${run.total}…`;
+        const bar = $('#batch-bar');
+        if (bar) bar.style.width = `${(run.done / run.total) * 100}%`;
+      }
+    };
+    await Promise.all([work(), work(), work()]);
+    const entries = [...new Map(found.filter(Boolean).flat().map((e) => [e.url, e])).values()];
+    state.batch = null;
+    state.fetching = false;
+    fetchBtn.disabled = false;
+    if (entries.length) {
+      const s = state.settings;
+      state.info = { type: 'playlist', batch: true, url: '', title: plural(entries.length, 'item'), uploader: '', extractor: '', thumbnail: entries.find((e) => e.thumbnail)?.thumbnail || '', entries, failed };
+      state.pick = { mode: s.mode, quality: s.videoQuality, container: s.videoContainer, audioFormat: s.audioFormat, playlist: getPlaylist(playlistId) ? playlistId : '' };
+      state.selected = new Set(entries.map((_, i) => i));
+    } else if (failed.length) toast(failed.length === 1 ? failed[0].error : `None of the ${failed.length} links could be loaded. ${failed[0].error}`, 'error', 7000);
+    renderPreview();
+  }
+
   async function fetchInfo(raw) {
     const url = String(raw || '').trim();
     if (!url) return urlInput.focus();
+    if (linksIn(url).length > 1) return fetchMany(linksIn(url));
     if (!isUrl(url)) return toast('That doesn’t look like a valid link', 'error');
     hideClip();
     state.fetching = true;
@@ -451,7 +551,7 @@
       }
       <div class="field"><label>Add to playlist</label><div class="select-wrap"><select data-pick="playlist">
         <option value="">None</option>
-        ${info.type === 'playlist' ? `<option value="new:web" ${p.playlist === 'new:web' ? 'selected' : ''}>New: ${esc(String(info.title || 'Playlist').slice(0, 40))}</option>` : ''}
+        ${info.type === 'playlist' && !info.batch ? `<option value="new:web" ${p.playlist === 'new:web' ? 'selected' : ''}>New: ${esc(String(info.title || 'Playlist').slice(0, 40))}</option>` : ''}
         <option value="new" ${p.playlist === 'new' ? 'selected' : ''}>New playlist…</option>
         ${state.playlists.map((l) => `<option value="${esc(l.id)}" ${p.playlist === l.id ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}
       </select></div></div>`;
@@ -459,6 +559,15 @@
 
   function renderPreview() {
     const root = $('#preview');
+    if (state.batch) {
+      root.innerHTML = `<div class="preview batch"><div class="batch-row"><b id="batch-n">Loading ${state.batch.done} of ${state.batch.total}…</b><button class="btn btn-sm btn-ghost" id="batch-stop">Stop</button></div><div class="progress"><div id="batch-bar"></div></div></div>`;
+      $('#batch-stop').addEventListener('click', (e) => {
+        state.batch.stop = true; // what was found so far is kept
+        e.target.disabled = true;
+        $('#batch-n').textContent = 'Finishing up…';
+      });
+      return;
+    }
     if (state.fetching) {
       root.innerHTML = `
         <div class="preview preview-skeleton">
@@ -514,13 +623,14 @@
               <div class="meta">
                 ${site ? `<span class="site-tag">${esc(site)}</span>` : ''}
                 ${info.uploader ? `<span>${esc(info.uploader)}</span><span class="sep"></span>` : ''}
-                <span>${info.entries.length} items</span>
+                <span>${info.batch ? 'From your links' : `${info.entries.length} items`}</span>
               </div>
               <div class="options">${optionsHtml()}
                 <button class="btn btn-primary btn-lg" id="download-btn" ${n ? '' : 'disabled'}>${icon('download')}Download ${n}</button>
               </div>
             </div>
           </div>
+          ${info.failed?.length ? `<div class="notice batch-failed">${icon('alert')}<div><b>${plural(info.failed.length, 'link')} couldn’t be loaded</b>${info.failed.slice(0, 5).map((f) => `<p title="${esc(f.url)}">${esc(f.url.replace(/^https?:\/\/(www\.)?/, '').slice(0, 60))}: ${esc(f.error)}</p>`).join('')}${info.failed.length > 5 ? `<p>and ${info.failed.length - 5} more</p>` : ''}</div></div>` : ''}
           <div class="pl-head">
             <label><input type="checkbox" class="checkbox" id="pl-all" ${n === info.entries.length ? 'checked' : ''}> Select all</label>
             <span>${n} of ${info.entries.length} selected</span>
@@ -625,16 +735,17 @@
     } catch {
       return;
     }
-    if (!isUrl(text) || text === state.lastClip || text === urlInput.value.trim() || state.fetching) return;
+    if (!(isUrl(text) || linksIn(text).length > 1) || text === state.lastClip || text === urlInput.value.trim() || state.fetching) return;
     state.lastClip = text;
-    $('#clip-url').textContent = text;
+    const many = linksIn(text).length;
+    $('#clip-url').textContent = many > 1 ? `${many} links` : text;
     $('#clip-chip').hidden = false;
   }
   function hideClip() {
     $('#clip-chip').hidden = true;
   }
   $('#clip-use').addEventListener('click', () => {
-    urlInput.value = state.lastClip;
+    if (linksIn(state.lastClip).length < 2) urlInput.value = state.lastClip;
     fetchInfo(state.lastClip);
   });
   $('#clip-dismiss').addEventListener('click', hideClip);
@@ -659,6 +770,11 @@
     if (state.drag) return;
     dragDepth = 0;
     $('#drop-overlay').hidden = true;
+    const many = linksIn(e.dataTransfer.getData('text/plain'));
+    if (many.length > 1) {
+      setView('download');
+      return fetchMany(many);
+    }
     const text = (e.dataTransfer.getData('text/uri-list') || e.dataTransfer.getData('text/plain') || '').split(/\r?\n/)[0].trim();
     if (isUrl(text)) {
       setView('download');
@@ -1617,6 +1733,7 @@
             <button class="btn btn-primary" data-pa="play" ${playable ? '' : 'disabled'}>${icon('play')}Play all</button>
             <button class="btn btn-outline" data-pa="shuffle" ${playable ? '' : 'disabled'}>${icon('shuffle')}Shuffle</button>
             <button class="btn btn-ghost" data-pa="add">${icon('plus')}Add</button>
+            <button class="btn btn-ghost" data-pa="links">${icon('link')}Add links</button>
             <button class="btn btn-ghost" data-pa="edit">${icon('edit')}Edit</button>
             <button class="icon-btn" data-pa="more" title="More">${icon('more')}</button>
           </div>
@@ -1638,7 +1755,8 @@
               .join('')}</div><p class="muted pl-hint">Drag rows to change the order.</p>`
           : `<div class="empty"><div class="empty-icon">${icon('listMusic')}</div><p class="empty-title">Nothing here yet</p>
               <p class="muted">${auto ? 'Matching downloads show up here by themselves.' : 'Drag videos from your library onto this playlist, or use “Add to playlist”.'}</p>
-              <button class="btn btn-soft" data-pa="add">${icon('plus')}Add from your library</button></div>`
+              <button class="btn btn-soft" data-pa="add">${icon('plus')}Add from your library</button>
+              <button class="btn btn-ghost" data-pa="links">${icon('link')}Add links</button></div>`
       }`;
   }
 
@@ -1651,6 +1769,7 @@
       if (a === 'play') playPlaylist(p, { shuffle: false });
       else if (a === 'shuffle') playPlaylist(p, { shuffle: true });
       else if (a === 'add') pickItems(p);
+      else if (a === 'links') linksDialog(p);
       else if (a === 'edit') editPlaylist(p);
       else if (a === 'more') playlistMenu(act, p);
       return;
@@ -1965,6 +2084,7 @@
       ['music', 'Go to Music', 'Ctrl+3', go('music')],
       ['settings', 'Go to Settings', 'Ctrl+4', go('settings')],
       ['plus', 'New playlist', 'Ctrl+N', () => newPlaylist()],
+      ['listPlus', 'Add many links at once', '', () => (go('download')(), linksDialog())],
       ['folder', 'Open download folder', '', () => api.openFolder()],
       ['refresh', 'Scan folder for new files', '', () => (go('library')(), scanBtn.click())],
       [state.settings.theme === 'light' ? 'moon' : 'sun', 'Switch between light and dark', '', () => saveSetting({ theme: document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark' })],

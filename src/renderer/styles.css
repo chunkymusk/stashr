@@ -1297,3 +1297,16 @@ kbd { font-family: var(--font); font-size: 11px; padding: 2px 6px; border-radius
 .toolbar.has-sites .search { min-width: 120px; flex-basis: 120px; }
 .toolbar.has-sites .select-wrap.compact select { min-width: 0; width: 124px; text-overflow: ellipsis; }
 .toolbar.has-sites .fav-word { display: none; }
+
+/* Many links at once */
+.many-links { display: flex; align-items: center; gap: 7px; margin: 10px 0 0 4px; padding: 4px 6px; border: 0; border-radius: 7px; background: none; color: var(--text-2); font-size: 13px; }
+.many-links:hover { color: var(--text); background: var(--hover); }
+.many-links .i { width: 15px; height: 15px; }
+.dialog.links-dialog { width: min(600px, calc(100vw - 40px)); }
+.links-dialog textarea { height: auto; padding: 12px; resize: vertical; min-height: 140px; max-height: 60vh; line-height: 1.5; font-family: inherit; }
+.links-count { flex: 1; align-self: center; font-size: 13px; }
+.preview.batch { padding: 18px 20px; }
+.batch-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.batch-row b { font-weight: 550; }
+.batch-failed { align-items: flex-start; }
+.batch-failed p { margin: 3px 0 0; font-size: 12.5px; color: var(--text-2); overflow-wrap: anywhere; }

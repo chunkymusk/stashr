@@ -7,10 +7,15 @@ import com.yausername.youtubedl_android.YoutubeDLException
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.net.HttpURLConnection
@@ -161,6 +166,25 @@ object Engine {
             }
         }
         throw last!!
+    }
+
+    /** Looks up several links, a few at a time. One that fails doesn't hold up the others. */
+    suspend fun lookupAll(urls: List<String>, onProgress: (Int) -> Unit): Pair<List<Entry>, List<String>> = coroutineScope {
+        val gate = Semaphore(3)
+        val done = java.util.concurrent.atomic.AtomicInteger()
+        val results = urls.map { url ->
+            async {
+                gate.withPermit {
+                    try {
+                        Result.success(lookup(url))
+                    } catch (e: EngineException) {
+                        Result.failure(e)
+                    }
+                }.also { onProgress(done.incrementAndGet()) }
+            }
+        }.awaitAll()
+        val entries = results.mapNotNull { it.getOrNull() }.flatMap { f -> if (f.isList) f.entries else listOf(Entry(f.url, f.title, f.uploader, f.duration, f.thumb)) }
+        entries.distinctBy { it.url } to results.mapNotNull { it.exceptionOrNull()?.message }
     }
 
     private suspend fun lookupOnce(url: String, alt: Boolean): Lookup {

@@ -251,6 +251,26 @@ class FlowTest {
         shot("10-error")
     }
 
+    @Test fun g_z_manyLinksIntoAPlaylist() {
+        val mine = "many-links"
+        Store.playlists.update { it + Playlist(mine, "Many links") }
+        launch()
+        see(By.res("tab-playlists")).click()
+        see(By.text("Many links")).click()
+        see(By.desc("Playlist options")).click()
+        see(By.res("add-links")).click()
+        see(By.res("links")).text = "$site/CaseOh_plays.mp4\n$site/missing.mp4\n$site/Song%20(Official%20Audio).mp4"
+        if (device.executeShellCommand("dumpsys input_method").contains("mInputShown=true")) device.pressBack()
+        shot("19-links")
+        see(By.res("links-load")).click()
+        see(By.res("start"), 120)
+        shot("20-links-found")
+        see(By.res("start")).click()
+        until("both in the playlist") { Store.playlists.value.first { it.id == mine }.itemIds.size == 2 }
+        see(By.textContains("1 of 3 links"))
+        shot("21-links-done")
+    }
+
     @Test fun h_looks() {
         Store.settings.update { it.copy(theme = "light", palette = "sand", accent = "#8b5cf6") }
         launch()

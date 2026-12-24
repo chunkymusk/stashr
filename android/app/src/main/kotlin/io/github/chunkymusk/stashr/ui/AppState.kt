@@ -30,6 +30,10 @@ class AppState(val scope: CoroutineScope) {
     var finding by mutableStateOf(false)
     var findError by mutableStateOf<String?>(null)
     var found by mutableStateOf<Lookup?>(null)
+    var findingText by mutableStateOf("Looking…")
+    /** The playlist that links go into, when they were added from its page. */
+    var findFor by mutableStateOf<String?>(null)
+    var linksFor by mutableStateOf<String?>(null)
 
     var selection by mutableStateOf(setOf<String>())
     var pickPlaylistFor by mutableStateOf<Set<String>?>(null)
@@ -54,7 +58,29 @@ class AppState(val scope: CoroutineScope) {
 
     fun browse(ctx: Context, url: String) = runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }.onFailure { say("No app can open this link") }.let { }
 
-    fun find(text: String) {
+    private fun findMany(links: List<String>) {
+        lookup?.cancel()
+        finding = true
+        findError = null
+        findingText = "0 of ${links.size}"
+        lookup = scope.launch {
+            try {
+                val (entries, failed) = Engine.lookupAll(links) { n -> scope.launch { findingText = "$n of ${links.size}" } }
+                if (failed.isNotEmpty()) findError = "${failed.size} of ${links.size} links couldn’t be loaded. ${failed.first()}"
+                if (entries.isNotEmpty()) found = Lookup("", if (entries.size == 1) "1 item" else "${entries.size} items", thumb = entries.first().thumb, entries = entries)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                findError = e.message ?: "Something went wrong. Try again."
+            }
+            finding = false
+        }
+    }
+
+    fun find(text: String, playlistId: String? = null) {
+        findFor = playlistId
+        findingText = "Looking…"
+        Formats.allUrls(text).takeIf { it.size > 1 }?.let { return findMany(it) }
         val link = Formats.firstUrl(text) ?: text.trim().takeIf { Regex("^[\\w-]+(\\.[\\w-]+)+/\\S+$").matches(it) }?.let { "https://$it" }
         if (link == null) {
             findError = "That doesn’t look like a link."
@@ -87,8 +113,9 @@ class AppState(val scope: CoroutineScope) {
         playerOpen = false
         fullscreen = false
         found = null
-        url = link
-        find(link)
+        val all = Formats.allUrls(text)
+        url = if (all.size > 1) all.joinToString("\n") else link
+        find(url)
     }
 
     /** Songs start in the bar at the bottom, so browsing goes on. */

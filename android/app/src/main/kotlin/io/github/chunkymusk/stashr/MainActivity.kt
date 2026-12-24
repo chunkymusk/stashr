@@ -196,6 +196,7 @@ private fun MainActivity.Root(app: AppState) {
     app.pickPlaylistFor?.let { AddToPlaylistDialog(it, app) }
     app.editPlaylist?.let { PlaylistDialog(it) { app.editPlaylist = null; app.selection = emptySet() } }
     Store.playlists.flow.collectAsState().value.find { it.id == app.addingTo }?.let { AddItemsDialog(it, app) }
+    Store.playlists.flow.collectAsState().value.find { it.id == app.linksFor }?.let { LinksDialog(it, app) }
     app.renaming?.let { RenameDialog(it) { app.renaming = null } }
     app.deleting?.let { ids ->
         Confirm(if (ids.size == 1) "Delete this file?" else "Delete ${ids.size} files?", "This also removes ${if (ids.size == 1) "it" else "them"} from your phone.", { app.deleting = null }) { app.delete(this, ids) }

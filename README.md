@@ -26,6 +26,7 @@
 **Download**
 - **Paste and go.** Works with YouTube, Vimeo, TikTok, SoundCloud, X, Twitch and [1,000+ sites](https://github.com/yt-dlp/yt-dlp/blob/master/supportedsites.md).
 - **Video or audio.** Max graphics (up to 4K), Default (1080p) or Fast (720p), in MP4, MKV or WebM, or audio-only in MP3, M4A, Opus, FLAC or WAV. Shows the size of the file you will get.
+- **Many links at once.** Paste a whole list and put them all in one playlist.
 - **Whole playlists.** Pick which items to download, and turn them into a playlist of your own.
 - **Download queue.** Parallel downloads, live speed and ETA, cancel and retry, plus taskbar progress.
 - **Self-healing downloads.** If an attempt fails, Stashr retries on its own: without browser cookies, with other site clients, with any working format, and finally with a freshly updated engine. If your download folder is blocked (for example by macOS privacy settings), it saves to Movies/Videos → Stashr instead and tells you.

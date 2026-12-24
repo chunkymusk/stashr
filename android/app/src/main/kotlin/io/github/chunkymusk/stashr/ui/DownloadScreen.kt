@@ -41,7 +41,7 @@ fun DownloadScreen(app: AppState) {
             Column(Modifier.padding(horizontal = 16.dp)) {
                 OutlinedTextField(
                     app.url, { app.url = it }, Modifier.fillMaxWidth().testTag("url"),
-                    placeholder = { Text("Paste a video or playlist link") }, singleLine = true, shape = MaterialTheme.shapes.large,
+                    placeholder = { Text("Paste one link, or a bunch") }, maxLines = 4, shape = MaterialTheme.shapes.large,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go), keyboardActions = KeyboardActions(onGo = { go() }),
                     trailingIcon = {
                         if (app.url.isNotEmpty()) IconButton({ app.url = "" }) { Icon(Icons.Filled.Clear, "Clear") }
@@ -51,13 +51,13 @@ fun DownloadScreen(app: AppState) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedButton({
                         val clip = ctx.getSystemService(ClipboardManager::class.java).primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(ctx)?.toString()
-                        val link = Formats.firstUrl(clip)
-                        if (link == null) app.say("No link on the clipboard") else { app.url = link; go() }
+                        val links = Formats.allUrls(clip)
+                        if (links.isEmpty()) app.say("No link on the clipboard") else { app.url = links.joinToString("\n"); go() }
                     }, Modifier.weight(1f).height(48.dp), shape = MaterialTheme.shapes.medium) { Icon(Ico.Paste, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Paste") }
                     Button({ go() }, Modifier.weight(1f).height(48.dp).testTag("find"), enabled = app.url.isNotBlank() && !app.finding, shape = MaterialTheme.shapes.medium) {
                         if (app.finding) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         else Icon(Ico.Download, null, Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp)); Text(if (app.finding) "Looking…" else "Download")
+                        Spacer(Modifier.width(8.dp)); Text(if (app.finding) app.findingText else "Download")
                     }
                 }
                 if (app.finding) TextButton({ app.stopFinding() }, Modifier.align(Alignment.End)) { Text("Cancel") }
@@ -138,6 +138,28 @@ private fun JobRow(job: Job, p: Prog?, app: AppState) {
     }
 }
 
+/** A box for a whole list of links that go into a playlist. */
+@Composable
+fun LinksDialog(p: Playlist, app: AppState) {
+    var text by remember { mutableStateOf("") }
+    val n = Formats.allUrls(text).size
+    AlertDialog(
+        modifier = Modifier.testable(), onDismissRequest = { if (text.isBlank()) app.linksFor = null }, title = { Text("Add links to “${p.name}”", maxLines = 2, overflow = TextOverflow.Ellipsis) },
+        text = {
+            OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth().testTag("links"), placeholder = { Text("Paste your links here, one per line") }, minLines = 5, maxLines = 10)
+        },
+        confirmButton = {
+            TextButton({
+                app.linksFor = null
+                app.tab = "download"
+                app.url = Formats.allUrls(text).joinToString("\n")
+                app.find(app.url, p.id)
+            }, Modifier.testTag("links-load"), enabled = n > 0 && !app.finding) { Text(if (n > 1) "Load $n links" else "Load") }
+        },
+        dismissButton = { TextButton({ app.linksFor = null }) { Text("Cancel") } },
+    )
+}
+
 /** Choose video or audio, quality and playlists for a found link. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -147,7 +169,7 @@ fun DownloadSheet(found: Lookup, app: AppState) {
     var type by remember { mutableStateOf(if (found.hasVideo) settings.type else AUDIO) }
     var quality by remember { mutableStateOf(settings.quality) }
     var audio by remember { mutableStateOf(settings.audioFormat) }
-    var playlists by remember { mutableStateOf(setOf<String>()) }
+    var playlists by remember { mutableStateOf(setOfNotNull(app.findFor)) }
     var picked by remember { mutableStateOf(found.entries.indices.toSet()) }
     var newName by remember { mutableStateOf(false) }
 
@@ -215,5 +237,5 @@ fun DownloadSheet(found: Lookup, app: AppState) {
             Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
         }
     }
-    if (newName) PlaylistDialog(EditPlaylist(if (found.isList) Playlist("", found.title.take(80)) else null) { playlists = playlists + it }) { newName = false }
+    if (newName) PlaylistDialog(EditPlaylist(if (found.isList && found.url.isNotEmpty()) Playlist("", found.title.take(80)) else null) { playlists = playlists + it }) { newName = false }
 }

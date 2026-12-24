@@ -16,6 +16,7 @@ The big one: playlists, a player that keeps going while you browse, far more way
 - **Simple on top, more when you want it.** Settings show what most people need; the rest is behind "More options", and search finds all of it.
 - **Filter by site** in the library, once you have downloads from more than one.
 - **Simple quality choice:** Max graphics (up to 4K), Default (1080p) or Fast (720p), instead of a list of resolutions.
+- **Many links at once.** Paste a whole list of links and they load together, ready to go into a playlist. Every playlist has an "Add links" button too.
 - **Add to playlist while downloading.** Pick or create a playlist next to the quality. A whole web playlist can become one of yours.
 - **Mini player.** Go back while something plays and it continues in the corner.
 - **Up next.** See and jump around the play queue, with shuffle, repeat and "Play next". Playlists continue by themselves.

@@ -158,6 +158,8 @@ class CoreTest {
     @Test fun `links are found in shared text`() {
         assertEquals("https://youtu.be/abc?si=1", Formats.firstUrl("Watch this! https://youtu.be/abc?si=1."))
         assertNull(Formats.firstUrl("no link here"))
+        assertEquals(listOf("https://a.b/1", "http://c.d/2"), Formats.allUrls("one https://a.b/1, two\nhttp://c.d/2\n\nhttps://a.b/1."))
+        assertTrue(Formats.allUrls("nothing").isEmpty())
     }
 
     @Test fun `errors are sorted and explained`() {

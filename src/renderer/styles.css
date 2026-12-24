@@ -1184,9 +1184,9 @@ kbd { font-family: var(--font); font-size: 11px; padding: 2px 6px; border-radius
 .mu-open b, .mu-open em { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mu-open b { font-weight: 550; font-size: 13.5px; }
 .mu-open em { font-style: normal; font-size: 12.5px; color: var(--text-2); }
-.cover-mosaic.mu-new { background: var(--surface-2); color: var(--text-2); box-shadow: none; }
+.cover-mosaic.mu-new { background: color-mix(in srgb, var(--text) 7%, transparent); color: var(--text-2); box-shadow: none; }
 .cover-mosaic.mu-new .i { width: 30px; height: 30px; }
-.mu-open:hover .mu-new { background: var(--surface-3); color: var(--text); }
+.mu-open:hover .mu-new { background: color-mix(in srgb, var(--text) 12%, transparent); color: var(--text); }
 .mu-go { position: absolute; right: 8px; top: 100px; width: 40px; height: 40px; border: 0; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: var(--accent-fg); opacity: 0; transform: translateY(6px); transition: opacity .15s, transform .15s var(--ease); box-shadow: 0 6px 18px rgba(0,0,0,.35); }
 .mu-go .i { width: 17px; height: 17px; fill: currentColor; margin-left: 2px; }
 .mu-pl:hover .mu-go, .mu-go:focus-visible { opacity: 1; transform: none; }
@@ -1213,7 +1213,7 @@ kbd { font-family: var(--font); font-size: 11px; padding: 2px 6px; border-radius
 .player.mini.is-audio .song-only { display: inline-grid; }
 .player.mini.is-audio .pm-gap { display: block; flex: 1; }
 .player.mini.is-audio :is(.pm-bar, #pm-play, #pm-next) { display: none; }
-.player.mini.is-audio .pm-text { flex: 0 1 auto; max-width: 24vw; }
+.player.mini.is-audio .pm-text { flex: 0 1 auto; max-width: calc(30vw - 140px); }
 .player.mini.is-audio .pc { display: block; inset: 0 30%; padding: 6px 0 0; background: none; opacity: 1; z-index: 1; }
 .player.mini.is-audio .pc-row { position: static; justify-content: center; gap: 6px; margin: 0; }
 .player.mini.is-audio .pc { display: flex; flex-direction: column-reverse; justify-content: flex-end; }
@@ -1230,7 +1230,7 @@ kbd { font-family: var(--font); font-size: 11px; padding: 2px 6px; border-radius
 .player.mini.is-audio #pc-play .i { width: 17px; height: 17px; }
 .player.mini.is-audio .pc-tog.on { color: var(--accent); }
 .player.mini.is-audio .pc-seek { margin: 4px 0 0; }
-.player.mini.is-audio .pc-track { background: var(--surface-3); }
+.player.mini.is-audio .pc-track { background: color-mix(in srgb, var(--text) 18%, transparent); }
 .player.mini.is-audio .pc-buffer { background: transparent; }
 .player.mini.is-audio .pc-time { position: absolute; left: calc(100% + 10px); bottom: 14px; margin: 0; font-size: 11.5px; font-weight: 500; color: var(--text-2); }
 @media (max-width: 860px) { .player.mini.is-audio .pc-time { display: none; } }
@@ -1293,3 +1293,7 @@ kbd { font-family: var(--font); font-size: 11px; padding: 2px 6px; border-radius
 .set-more .i { width: 14px; height: 14px; transition: transform .15s var(--ease); }
 .open .set-more .i { transform: rotate(90deg); }
 #lib-site-wrap[hidden] { display: none; }
+/* With the site filter there, the rest moves closer so it stays one row. */
+.toolbar.has-sites .search { min-width: 120px; flex-basis: 120px; }
+.toolbar.has-sites .select-wrap.compact select { min-width: 0; width: 124px; text-overflow: ellipsis; }
+.toolbar.has-sites .fav-word { display: none; }

@@ -860,7 +860,8 @@
     for (const i of state.library) count.set(siteOf(i), (count.get(siteOf(i)) || 0) + 1);
     if (!count.has(state.lib.site)) state.lib.site = '';
     $('#lib-site-wrap').hidden = count.size < 2;
-    $('#lib-site').innerHTML = `<option value="">All sites</option>${[...count].sort((a, b) => b[1] - a[1]).map(([s, n]) => `<option value="${esc(s)}" ${s === state.lib.site ? 'selected' : ''}>${esc(s)} (${n})</option>`).join('')}`;
+    $('#view-library .toolbar').classList.toggle('has-sites', count.size > 1);
+    $('#lib-site').innerHTML = `<option value="">All sites</option>${[...count].sort((a, b) => b[1] - a[1]).map(([s]) => `<option value="${esc(s)}" ${s === state.lib.site ? 'selected' : ''}>${esc(s)}</option>`).join('')}`;
   }
 
   function filteredLibrary() {

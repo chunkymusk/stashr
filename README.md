@@ -33,7 +33,6 @@
 - **Check downloads.** Settings → About runs a real test of the engine, video tools, your save folder and YouTube.
 
 **Music**
-
 - **A place for songs.** Songs and music videos are collected by themselves and play with their cover, in a bar along the bottom.
 - **Queue and playlists.** Tick songs to make a playlist, add to the queue, drag to reorder.
 
@@ -70,7 +69,7 @@
 | `Ctrl+N` | New playlist |
 | `Ctrl+L` | Focus the link box |
 | `Ctrl+V` | Paste and fetch (on the Download page) |
-| `Ctrl+1` / `2` / `3` | Download / Library / Settings |
+| `Ctrl+1` / `2` / `3` / `4` | Download / Library / Music / Settings |
 | `Ctrl+F` | Search the library |
 | `Space` or `K` | Player: play/pause |
 | `←` `→` / `J` `L` | Player: back/forward 5 s / 10 s (hold Shift on arrows for 30 s) |

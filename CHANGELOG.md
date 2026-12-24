@@ -26,8 +26,8 @@ The big one: playlists, a player that keeps going while you browse, far more way
 ### Fixed
 - **MKV downloads failed at the last step** when covers were turned on.
 - **Downloading a second quality of the same video gave you the first file again.** Each quality now gets its own file.
-- **"Your graphics driver couldn't play this video".** On some Windows computers with two graphics chips every video failed.
-  Stashr now finds a setup that works by itself on the first launch.
+- **Fewer "graphics driver" errors on Windows.** On first launch Stashr plays a tiny hidden test clip, and if the graphics
+  chip can't decode it, switches to a setup that can. You no longer have to do that by hand.
 - Downloading a video again keeps its star, watched mark and place in playlists.
 
 ### Changed

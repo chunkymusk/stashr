@@ -17,3 +17,15 @@
     StrCpy $INSTDIR "$INSTDIR\Stashr"
   ${EndIf}
 !macroend
+
+; Runs after the new files are in place. If the old folder is still there (its uninstaller was missing or
+; not registered), remove it. Only a folder that holds this app is touched.
+!macro customInstall
+  StrCpy $R9 "$LOCALAPPDATA\Programs\Fetchly"
+  ${If} $INSTDIR != $R9
+    ${If} ${FileExists} "$R9\Uninstall Stashr.exe"
+    ${OrIf} ${FileExists} "$R9\Uninstall Fetchly.exe"
+      RMDir /r "$R9"
+    ${EndIf}
+  ${EndIf}
+!macroend

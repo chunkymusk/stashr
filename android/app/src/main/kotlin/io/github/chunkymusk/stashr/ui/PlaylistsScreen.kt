@@ -120,7 +120,7 @@ private fun PlaylistPage(p: Playlist, items: List<Item>, app: AppState) {
             Box {
                 IconButton({ menu = true }) { Icon(Icons.Filled.MoreVert, "Playlist options") }
                 DropdownMenu(menu, { menu = false }) {
-                    DropdownMenuItem({ Text("Add links") }, { menu = false; app.linksFor = p.id }, Modifier.testTag("add-links"), leadingIcon = { Icon(Ico.Paste, null) })
+                    DropdownMenuItem({ Text("Add links") }, { menu = false; app.linksFor = p.id }, leadingIcon = { Icon(Ico.Paste, null) })
                     DropdownMenuItem({ Text("Edit") }, { menu = false; app.editPlaylist = EditPlaylist(p) }, leadingIcon = { Icon(Icons.Filled.Edit, null) })
                     DropdownMenuItem({ Text("Delete playlist") }, { menu = false; app.deletePlaylist = p }, leadingIcon = { Icon(Icons.Filled.Delete, null) })
                 }
@@ -145,7 +145,7 @@ private fun PlaylistPage(p: Playlist, items: List<Item>, app: AppState) {
                 }
             }
             if (items.isEmpty()) item(key = 1, contentType = "header") {
-                Empty(Ico.Playlists, "Nothing here yet", if (p.rule.enabled) "Matching downloads will show up here by themselves." else "Tap Add to pick from your library.")
+                Empty(Ico.Playlists, "Nothing here yet", if (p.rule.enabled) "Matching downloads will show up here by themselves." else "Tap Add to pick from your library, or use the menu to add links.")
             }
             items(order, key = { it.id }, contentType = { "row" }) { i ->
                 val held = drag.key == i.id

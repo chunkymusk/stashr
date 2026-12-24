@@ -258,7 +258,7 @@ class FlowTest {
         see(By.res("tab-playlists")).click()
         see(By.text("Many links")).click()
         see(By.desc("Playlist options")).click()
-        see(By.res("add-links")).click()
+        see(By.text("Add links")).click()
         see(By.res("links")).text = "$site/CaseOh_plays.mp4\n$site/missing.mp4\n$site/Song%20(Official%20Audio).mp4"
         if (device.executeShellCommand("dumpsys input_method").contains("mInputShown=true")) device.pressBack()
         shot("19-links")

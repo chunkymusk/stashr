@@ -5,6 +5,7 @@ const crypto = require('crypto');
 const { pathToFileURL } = require('url');
 const { JsonStore } = require('./store');
 const media = require('./media');
+const { isMusic } = require('./music');
 
 const EDITABLE = ['title', 'favorite', 'watched', 'position', 'lastPlayedAt'];
 const FS_CACHE_MS = 3000;
@@ -46,6 +47,7 @@ class Library {
         ...item,
         size,
         missing: !f.exists,
+        music: isMusic(item),
         thumbUrl,
         fileUrl: f.exists ? pathToFileURL(item.filePath).href : '',
       };
@@ -60,6 +62,11 @@ class Library {
     return this.store.get().some((i) => samePath(i.filePath, filePath));
   }
 
+  /** The entry that already points at this file, if any. */
+  byPath(filePath) {
+    return this.store.get().find((i) => samePath(i.filePath, filePath));
+  }
+
   add(entry) {
     const rest = this.store.get().filter((i) => !samePath(i.filePath, entry.filePath) && i.id !== entry.id);
     this.store.set([entry, ...rest]);
@@ -67,6 +74,7 @@ class Library {
   }
 
   addFromJob(job) {
+    const before = this.byPath(job.filePath); // the same video downloaded again keeps its star and spot
     return this.add({
       id: job.id,
       url: job.url,
@@ -81,9 +89,10 @@ class Library {
       filePath: job.filePath,
       size: job.total,
       addedAt: Date.now(),
-      favorite: false,
-      watched: false,
-      position: 0,
+      favorite: before ? !!before.favorite : false,
+      watched: before ? !!before.watched : false,
+      position: before ? before.position || 0 : 0,
+      ...(before && before.lastPlayedAt ? { lastPlayedAt: before.lastPlayedAt } : {}),
       ...(job.meta ? { meta: job.meta } : {}),
     });
   }
@@ -120,7 +129,9 @@ class Library {
   }
 
   removeMissing() {
-    for (const i of this.store.get()) if (!fs.existsSync(i.filePath)) this.remove(i.id);
+    const gone = this.store.get().filter((i) => !fs.existsSync(i.filePath)).map((i) => i.id);
+    for (const id of gone) this.remove(id);
+    return gone;
   }
 
   /** Saves a thumbnail locally for every item that lacks one. Returns how many were added. */

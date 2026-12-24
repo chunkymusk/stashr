@@ -22,6 +22,13 @@ test('the two throttling messages give different, useful advice', () => {
   assert.notEqual(rate, bot);
 });
 
+test('sites that want a sign-in say so', () => {
+  const reddit = engine.humanizeError('ERROR: [Reddit] 6rrwyj: Account authentication is required. Use --cookies-from-browser or --cookies for the authentication');
+  const facebook = engine.humanizeError('ERROR: [facebook] 10153231379946729: No video found. Check if this post is accessible in your browser without being logged-in. If it is not, then use --cookies-from-browser');
+  for (const m of [reddit, facebook]) assert.match(m, /signed in/);
+  assert.match(engine.humanizeError('ERROR: [TikTok] 1: Your IP address is blocked from accessing this post'), /another network/);
+});
+
 test('a removed video is explained plainly', () => {
   assert.match(engine.humanizeError(line('Video unavailable. This video has been removed by the uploader')), /unavailable or was removed/);
 });

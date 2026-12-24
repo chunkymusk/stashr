@@ -10,14 +10,26 @@ function defaultSettings() {
     density: 'comfortable', // comfortable | compact
     libraryView: 'grid', // grid | list
     cardSize: 'medium', // small | medium | large
+    palette: 'stashr', // color set, see [data-palette] in styles.css
+    corners: 'rounded', // sharp | rounded | soft
+    font: 'system', // system | readable | serif | mono
+    uiScale: 100, // percent, 80 to 140
+    sidebar: 'full', // full | compact
+    startPage: 'download', // download | library | music | last
+    showContinue: true,
+    showBadges: true,
+    showDetails: true,
+    reduceMotion: false,
     hardwareDecode: true,
     resumePlayback: true,
     autoplayNext: false,
+    miniPlayer: true,
+    skipSeconds: 10, // 5 | 10 | 15 | 30
 
     // Downloads
     downloadDir: path.join(app.getPath('downloads'), 'Stashr'),
     mode: 'video', // video | audio
-    videoQuality: '1080', // best | 2160 | 1440 | 1080 | 720 | 480 | 360
+    videoQuality: '1080', // best (Max graphics) | 1080 (Default) | 720 (Fast)
     videoContainer: 'mp4', // mp4 | mkv | webm
     videoCodec: 'efficient', // efficient (AV1/VP9, smaller) | compatible (H.264)
     audioFormat: 'mp3', // mp3 | m4a | opus | flac | wav
@@ -39,6 +51,7 @@ function defaultSettings() {
     cookiesBrowser: 'none',
 
     // Behavior
+    autoMusic: true, // collect music in a playlist of its own
     clipboardWatch: true,
     notifications: true,
     checkAppUpdates: true,
@@ -50,9 +63,11 @@ function defaultSettings() {
     ytdlpPath: '',
     ffmpegPath: '',
 
+    // Which video decoding setup works on this computer (see video-check.js)
+    videoCheck: null,
+
     // Window
     windowBounds: null,
-
   };
 }
 

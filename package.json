@@ -1,8 +1,8 @@
 {
-  "name": "fetchly",
+  "name": "stashr",
   "productName": "Stashr",
-  "version": "1.4.0",
-  "description": "Stashr: save videos and music from 1,000+ sites and keep them in a clean offline library.",
+  "version": "2.0.0",
+  "description": "Stashr: save videos and music from 1,000+ sites, organize them in playlists and play them offline.",
   "main": "src/main/main.js",
   "license": "MIT",
   "author": "Stashr contributors",
@@ -94,7 +94,7 @@
       {
         "provider": "github",
         "owner": "chunkymusk",
-        "repo": "fetchly",
+        "repo": "stashr",
         "releaseType": "release"
       }
     ],
@@ -110,7 +110,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/chunkymusk/fetchly.git"
+    "url": "https://github.com/chunkymusk/stashr.git"
   },
   "engines": {
     "node": ">=20"

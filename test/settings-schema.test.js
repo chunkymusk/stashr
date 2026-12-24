@@ -10,7 +10,7 @@ const { tmp } = require('./helpers');
 const run = (patch, extra = {}) => sanitizeSettings(patch, { current: defaultSettings(), pickedFiles: new Set(), ...extra });
 
 test('every key the settings screen offers is understood by the validator', () => {
-  const managed = new Set(['lastEngineCheck', 'windowBounds', 'lastAppUpdateCheck', 'brandVersion']);
+  const managed = new Set(['lastEngineCheck', 'windowBounds', 'videoCheck', 'lastAppUpdateCheck', 'brandVersion']);
   for (const [key, value] of Object.entries(defaultSettings())) {
     if (managed.has(key)) continue;
     const { clean, problems } = run({ [key]: value });
@@ -67,4 +67,20 @@ test('the yt-dlp path can only be set from the file dialog', () => {
 
 test('control characters are refused', () => {
   assert.equal(run({ subLangs: 'en\nfr' }).problems.length, 1);
+});
+
+test('every setting the window can show is validated, and every default passes its own check', () => {
+  const { RULES } = require('../src/main/settings-schema');
+  const managed = ['lastAppUpdateCheck', 'lastEngineCheck', 'windowBounds', 'videoCheck'];
+  const defaults = defaultSettings();
+  assert.deepEqual(Object.keys(defaults).filter((k) => !RULES[k] && !managed.includes(k)), []);
+  assert.deepEqual(Object.keys(RULES).filter((k) => !(k in defaults)), []);
+  const { clean, problems } = sanitizeSettings(Object.fromEntries(Object.keys(RULES).map((k) => [k, defaults[k]])));
+  assert.deepEqual(problems, []);
+  for (const k of Object.keys(RULES)) assert.deepEqual(clean[k], defaults[k], k);
+});
+
+test('old resolutions become one of the three quality choices', () => {
+  const { modernQuality } = require('../src/main/settings-schema');
+  assert.deepEqual(['best', '2160', '1440', '1080', '720', '480', '360', undefined].map(modernQuality), ['best', 'best', 'best', '1080', '720', '720', '720', '1080']);
 });

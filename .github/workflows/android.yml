@@ -1,0 +1,87 @@
+name: Android
+
+on:
+  push:
+    branches: [main]
+    paths: ['android/**', '.github/workflows/android.yml']
+  pull_request:
+    paths: ['android/**', '.github/workflows/android.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Unit tests and emulator builds
+        working-directory: android
+        run: gradle --console=plain -Pabis=x86_64 testDebugUnitTest assembleDebug assembleDebugAndroidTest
+      - name: The build for phones
+        working-directory: android
+        run: gradle --console=plain assembleRelease
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apks
+          path: android/app/build/outputs/apk/**/*.apk
+          retention-days: 3
+
+  emulator:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        # the oldest Android that is supported, the one with the oddest storage rules, and what current phones run
+        api: [26, 29, 34]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
+        with:
+          name: apks
+          path: apks
+      - name: Make the test videos
+        run: |
+          sudo apt-get update -y && sudo apt-get install -y ffmpeg
+          mkdir -p site/hls && cd site
+          src="-f lavfi -i testsrc2=size=1280x720:rate=30 -f lavfi -i sine=frequency=440:sample_rate=44100"
+          x264="-c:v libx264 -preset veryfast -pix_fmt yuv420p -c:a aac"
+          ffmpeg -v error $src -t 30 $x264 -movflags +faststart CaseOh_plays.mp4
+          cp CaseOh_plays.mp4 'Song (Official Audio).mp4'
+          ffmpeg -v error $src -t 60 $x264 -b:v 1500k -minrate 1500k -bufsize 3000k -movflags +faststart big.mp4
+          ffmpeg -v error $src -t 20 $x264 -map 0:v -map 1:a -g 60 -f hls -hls_time 4 -hls_playlist_type vod \
+            -var_stream_map "a:0,agroup:snd,default:yes v:0,agroup:snd" -master_pl_name master.m3u8 -hls_segment_filename 'hls/s%v_%d.ts' hls/s%v.m3u8
+          ls -la . hls; cat hls/master.m3u8
+      - name: Allow the emulator to run fast
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          disk-size: 6G
+          disable-animations: true
+          script: bash android/emulator-test.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screens-${{ matrix.api }}
+          path: out
+          retention-days: 7

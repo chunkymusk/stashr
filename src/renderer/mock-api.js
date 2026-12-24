@@ -22,7 +22,8 @@
 
   let settings = {
     theme: 'dark', accent: '#10b981', density: 'comfortable', libraryView: 'grid', cardSize: 'medium', hardwareDecode: true, resumePlayback: true, autoplayNext: false,
-    downloadDir: 'C:\\Users\\you\\Downloads\\Stashr', mode: 'video', videoQuality: '1080', videoContainer: 'mp4', videoCodec: 'efficient',
+    palette: 'stashr', corners: 'rounded', font: 'system', uiScale: 100, sidebar: 'full', startPage: 'download', showContinue: true, showBadges: true, showDetails: true, reduceMotion: false, miniPlayer: true, skipSeconds: 10,
+    downloadDir: 'C:\\Users\\you\\Downloads\\Stashr', mode: 'video', videoQuality: '1080', videoContainer: 'mp4', videoCodec: 'efficient', autoMusic: true,
     audioFormat: 'mp3', audioQuality: '0', filenameTemplate: '%(title)s [%(id)s].%(ext)s', concurrency: 2,
     embedThumbnail: true, embedMetadata: true, embedChapters: true, subtitles: false, subLangs: 'en', sponsorblock: false,
     rateLimit: '', proxy: '', cookiesBrowser: 'none', clipboardWatch: true, notifications: true,
@@ -30,6 +31,7 @@
   };
   const qp = new URLSearchParams(location.search);
   if (qp.get('theme')) settings.theme = qp.get('theme');
+  if (qp.get('palette')) settings.palette = qp.get('palette');
   if (qp.get('accent')) settings.accent = `#${qp.get('accent')}`;
 
   const now = Date.now();
@@ -45,9 +47,21 @@
     ['Ocean drone footage — Faroe Islands', 'Skyline Studio', 'Youtube', 'video', 'mp4', 497, 368e6, '#06b6d4', '#164e63', 1],
   ].map(([title, uploader, extractor, type, ext, duration, size, a, b, s], i) => ({
     id: id(), title, uploader, extractor, type, ext, duration, size, url: `https://example.com/watch/${i}`,
-    thumbnail: art(a, b, s), thumbUrl: art(a, b, s), fileUrl: '', favorite: i % 3 === 0, watched: i === 2, position: [300, 1500, 0, 0, 0, 900, 0, 0][i], lastPlayedAt: [now - H, now - 3 * H, 0, 0, 0, now - 5 * H, 0, 0][i],
+    thumbnail: art(a, b, s), thumbUrl: art(a, b, s), fileUrl: '', favorite: i % 3 === 0, music: i === 0 || i === 6, watched: i === 2, position: [300, 1500, 0, 0, 0, 900, 0, 0][i], lastPlayedAt: [now - H, now - 3 * H, 0, 0, 0, now - 5 * H, 0, 0][i],
     tech: type === 'video' ? { width: [3840, 0, 1920, 1280, 0, 2560, 0, 3840][i], height: [2160, 0, 1080, 720, 0, 1440, 0, 2160][i], fps: 30, vcodec: 'h264', acodec: 'aac', bitrate: 8200 } : { acodec: 'mp3', bitrate: 320 }, filePath: `C:\\Users\\you\\Downloads\\Stashr\\${title}.${ext}`, addedAt: now - i * 7 * H - 5 * 60000, missing: false,
   }));
+
+  const plRule = (...words) => ({ enabled: words.length > 0, words, where: 'any', type: 'any' });
+  let playlists = [
+    { id: 'pl-1', name: 'Night drives', description: 'City lights, synths and long roads.', color: '#6366f1', rule: plRule(), itemIds: [0, 6, 7, 1, 3].map((i) => library[i].id) },
+    { id: 'pl-2', name: 'Structure Lab', description: '', color: '#10b981', rule: plRule('structure lab'), itemIds: [library[2].id] },
+    { id: 'pl-3', name: 'Sleep sounds', description: '', color: '#0ea5e9', rule: plRule(), itemIds: [4, 1].map((i) => library[i].id) },
+  ];
+  const plChange = (pid, fn) => {
+    playlists = playlists.map((p) => (p.id === pid ? { ...p, ...fn(p) } : p));
+    emit('playlists:changed');
+    return playlists.find((p) => p.id === pid);
+  };
 
   const jobs = new Map();
   const seedJob = (o) => {
@@ -115,8 +129,8 @@
       return {
         type: 'video', url, id: 'demo', title: 'Exploring the northern lights — a night in Tromsø (4K)', uploader: 'Northlight Films',
         extractor: 'Youtube', duration: 1338, thumbnail: art('#22d3ee', '#4c1d95', 1), isLive: false, hasVideo: true, maxHeight: 2160,
-        qualities: [2160, 1440, 1080, 720, 480, 360],
-        sizes: { best: 2.1e9, 2160: 2.1e9, 1440: 980e6, 1080: 512e6, 720: 248e6, 480: 121e6, 360: 74e6, audio: 21e6 },
+        qualities: [1080, 720],
+        sizes: { mp4: { '720': { bytes: 248e6, exact: true }, '1080': { bytes: 512e6, exact: true }, best: { bytes: 2.1e9, exact: true } }, other: { '720': { bytes: 248e6, exact: true }, '1080': { bytes: 512e6, exact: true }, best: { bytes: 2.1e9, exact: true } }, audio: { m4a: { bytes: 21e6, exact: true }, opus: { bytes: 19e6, exact: true }, mp3: { bytes: 26e6, exact: false }, flac: { bytes: 98e6, exact: false }, wav: { bytes: 178e6, exact: false } } },
       };
     },
     listDownloads: async () => [...jobs.values()].map((j) => ({ ...j })),
@@ -153,7 +167,7 @@
     openItem: async () => {},
     revealItem: async () => {},
     removeItem: async (lid) => {
-      library = library.filter((i) => i.id !== lid);
+      library = library.filter((i) => ![].concat(lid).includes(i.id));
       emit('library:changed');
     },
     trashItem: async (lid) => window.api.removeItem(lid),
@@ -162,6 +176,31 @@
       library = library.map((i) => (i.id === lid ? { ...i, ...patch } : i));
       if ('title' in patch || 'favorite' in patch || 'watched' in patch) emit('library:changed');
     },
+    selfUpdate: async () => ({ ok: false, reason: 'manual' }),
+    listPlaylists: async () => playlists.map((p) => ({ ...p, itemIds: p.itemIds.filter((i) => library.some((x) => x.id === i)) })),
+    createPlaylist: async (d) => {
+      const p = { id: id(), description: '', color: '', rule: plRule(), itemIds: [], ...d };
+      playlists = [...playlists, p];
+      emit('playlists:changed');
+      return p;
+    },
+    updatePlaylist: async (pid, d) => plChange(pid, () => d),
+    removePlaylist: async (pid) => {
+      playlists = playlists.filter((p) => p.id !== pid);
+      emit('playlists:changed');
+    },
+    addToPlaylist: async (pid, ids) => {
+      let n = 0;
+      plChange(pid, (p) => {
+        const fresh = ids.filter((i) => !p.itemIds.includes(i));
+        n = fresh.length;
+        return { itemIds: [...p.itemIds, ...fresh] };
+      });
+      return n;
+    },
+    removeFromPlaylist: async (pid, ids) => plChange(pid, (p) => ({ itemIds: p.itemIds.filter((i) => !ids.includes(i)) })),
+    reorderPlaylist: async (pid, ids) => plChange(pid, () => ({ itemIds: ids })),
+    exportPlaylist: async () => 3,
     itemDetails: async (lid) => {
       await wait(500);
       const it = library.find((i) => i.id === lid) || {};

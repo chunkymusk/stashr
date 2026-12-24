@@ -6,6 +6,7 @@
 const { app } = require('electron');
 const path = require('path');
 const fs = require('fs');
+const os = require('os');
 const { execFile } = require('child_process');
 const crypto = require('crypto');
 const http = require('./http');
@@ -16,7 +17,88 @@ const RELEASE_ASSET = {
   linux: 'yt-dlp_linux',
 };
 
-const QUALITY_LADDER = [2160, 1440, 1080, 720, 480, 360];
+// What the quality choices mean: "best" is Max graphics, 1080 is Default, 720 is Fast.
+const QUALITY_LADDER = [1080, 720];
+const MAX_HEIGHT = 2160; // Max graphics stops at 4K
+
+/** The number people mean by "1080p": the short side of the picture. */
+const shortSide = (f) => (f.width && f.height ? Math.min(f.width, f.height) : f.height || 0);
+
+/*
+ * Lookup results are kept on disk for a while so the download can start from them
+ * (--load-info-json) instead of asking the site again, which saves a few seconds per download.
+ * Media links in them expire after several hours, so they are only reused for a short time.
+ */
+const INFO_TTL = 60 * 60 * 1000;
+const infoCache = new Map(); // page url -> { file, at }
+
+function infoDir() {
+  return path.join(os.tmpdir(), 'stashr', 'info');
+}
+
+function rememberInfo(urls, json) {
+  try {
+    const dir = infoDir();
+    fs.mkdirSync(dir, { recursive: true });
+    const now = Date.now();
+    for (const name of fs.readdirSync(dir)) {
+      const f = path.join(dir, name);
+      try {
+        if (now - fs.statSync(f).mtimeMs > INFO_TTL) fs.rmSync(f, { force: true });
+      } catch {
+        /* ignore */
+      }
+    }
+    const file = path.join(dir, `${crypto.createHash('sha1').update(urls[0]).digest('hex')}.json`);
+    fs.writeFileSync(file, json);
+    for (const u of urls) if (u) infoCache.set(u, { file, at: now });
+    return file;
+  } catch {
+    return null;
+  }
+}
+
+/** The saved lookup for `url`, if it is recent enough to download from. */
+function cachedInfoFile(url) {
+  const hit = infoCache.get(url);
+  if (!hit) return null;
+  if (Date.now() - hit.at > INFO_TTL || !fs.existsSync(hit.file)) {
+    infoCache.delete(url);
+    return null;
+  }
+  return hit.file;
+}
+
+/*
+ * Format choice. The same rules pick the format for a download and for the size shown before it,
+ * so the size in the quality menu is the size of what actually gets downloaded.
+ */
+function videoSpec(quality) {
+  const q = parseInt(quality, 10) || MAX_HEIGHT;
+  // Tall videos (Shorts, TikTok) are 1080 wide and 1920 high: "1080p" is about the short side.
+  const fit = [`[aspect_ratio>=1][height<=${q}]`, `[aspect_ratio<1][width<=${q}]`, `[height<=${q}]`];
+  return [...fit.map((f) => `bv*${f}+ba`), ...fit.map((f) => `b${f}`), 'bv*+ba', 'b'].join('/');
+}
+
+function videoSort(settings, container) {
+  const s = ['res'];
+  if (container === 'mp4') {
+    // Efficient keeps yt-dlp's codec order (AV1 > VP9 > H.264): same quality, far smaller files.
+    if (settings.videoCodec === 'compatible') s.push('vcodec:h264');
+    s.push('acodec:m4a');
+  }
+  return s.join(',');
+}
+
+/** m4a and opus are saved as the site sends them (no re-encoding), so pick that track when it exists. */
+function audioSpec(format) {
+  if (format === 'm4a') return 'ba[ext=m4a]/ba/b';
+  if (format === 'opus') return 'ba[acodec=opus]/ba/b';
+  return 'ba/b';
+}
+
+// Average MP3 bitrate (kbps) for each VBR quality setting, 0 = best.
+const MP3_KBPS = [245, 225, 190, 175, 165, 130, 115, 100, 85, 65];
 
 function managedPath() {
   const name = process.platform === 'win32' ? 'yt-dlp.exe' : 'yt-dlp';
@@ -129,11 +211,13 @@ function humanizeError(line) {
     return 'The site is limiting requests from your connection right now. Wait several minutes before trying again, or switch networks.';
   if (/Sign in to confirm you.re not a bot/i.test(msg))
     return 'YouTube wants proof you’re not a bot, which often happens on VPNs and shared networks. Switch VPN server or network, or turn on Settings → Network → Use cookies from browser.';
+  if (/HTTP Error 4(04|10)\b/i.test(msg)) return 'Nothing was found at this link (404). Check that it’s complete.';
+  if (/IP address is blocked/i.test(msg)) return 'The site blocks this video for your connection. Try another network.';
   if (/HTTP Error 403|Forbidden/i.test(msg)) return 'The site refused the download after several attempts. Try again later.';
   if (/Requested format is not available/i.test(msg)) return 'That quality isn’t available for this video.';
   if (/Could not copy .*cookie|cookies? database|Failed to decrypt|keyring|DPAPI/i.test(msg)) return 'Couldn’t read cookies from your browser.';
-  if (/only works when logged-in|login required|logged in|account credentials|requires authentication/i.test(msg))
-    return 'This video needs a signed-in account on the site, so it can’t be downloaded anonymously.';
+  if (/logged[- ]in|login required|account credentials|requires authentication|authentication is required|--cookies/i.test(msg))
+    return 'This site only shows this video to people who are signed in. Sign in there with your browser, then turn on Settings → Network → Use cookies from browser.';
   if (/Operation not permitted|Permission denied|Access is denied|WinError 5\b|EPERM|EACCES/i.test(msg))
     return 'Stashr isn’t allowed to save to that folder. Pick another folder in Settings → Downloads.';
   if (/Unable to download webpage|getaddrinfo|timed out|Connection reset|Network is unreachable/i.test(msg))
@@ -254,30 +338,98 @@ function pickThumb(e) {
 }
 
 function sizeOf(f) {
-  return f.filesize || f.filesize_approx || 0;
+  return !f ? 0 : f.filesize || f.filesize_approx || 0;
 }
 
-function estimateSizes(formats = [], duration = 0) {
+/** Sizes of the converted audio formats, worked out from the length (MP3, FLAC and WAV are re-encoded). */
+function convertedAudioSizes(settings, duration, sourceAsr) {
+  if (!duration) return {};
+  const q = Math.min(9, Math.max(0, parseInt(settings.audioQuality, 10) || 0));
+  const cover = settings.embedThumbnail ? 60 * 1024 : 0;
+  const wav = Math.round(duration * (sourceAsr || 48000) * 2 * 2) + 44;
+  return {
+    mp3: { bytes: Math.round((duration * MP3_KBPS[q] * 1000) / 8) + cover, exact: false },
+    flac: { bytes: Math.round(wav * 0.55) + cover, exact: false },
+    wav: { bytes: wav, exact: false },
+  };
+}
+
+/**
+ * Rough sizes straight from the format list, used only when yt-dlp's own selection (exactSizes)
+ * can't run. Shape: { mp4: { best, 1080, … }, other: { … }, audio: { m4a, opus, mp3, flac, wav } }.
+ */
+function estimateSizes(formats = [], duration = 0, settings = {}) {
+  const guess = (f) => sizeOf(f) || (f && f.tbr && duration ? (f.tbr * 1000 * duration) / 8 : 0);
   const videos = formats.filter((f) => f.vcodec && f.vcodec !== 'none' && f.height);
   const audios = formats.filter((f) => f.acodec && f.acodec !== 'none' && (!f.vcodec || f.vcodec === 'none'));
-  const bestAudio = audios.sort((a, b) => (b.abr || b.tbr || 0) - (a.abr || a.tbr || 0))[0];
-  const audioSize = bestAudio ? sizeOf(bestAudio) || (bestAudio.abr && duration ? (bestAudio.abr * 1000 * duration) / 8 : 0) : 0;
+  const byRate = (a, b) => (b.abr || b.tbr || 0) - (a.abr || a.tbr || 0);
+  const bestAudio = [...audios].sort(byRate)[0];
+  const m4a = audios.filter((f) => f.ext === 'm4a').sort(byRate)[0] || bestAudio;
+  const opus = audios.filter((f) => f.acodec === 'opus').sort(byRate)[0] || bestAudio;
 
-  const sizes = { audio: audioSize || null };
-  const pickVideo = (maxH) => {
-    const c = videos.filter((f) => f.height <= maxH).sort((a, b) => b.height - a.height || (b.tbr || 0) - (a.tbr || 0));
-    return c[0];
+  const table = (audio) => {
+    const out = {};
+    for (const h of [MAX_HEIGHT, ...QUALITY_LADDER]) {
+      const v = videos.filter((f) => shortSide(f) <= h).sort((a, b) => shortSide(b) - shortSide(a) || (b.tbr || 0) - (a.tbr || 0))[0];
+      const vs = guess(v);
+      const bytes = vs ? vs + (v.acodec && v.acodec !== 'none' ? 0 : guess(audio)) : 0;
+      out[h === MAX_HEIGHT ? 'best' : String(h)] = bytes ? { bytes: Math.round(bytes), exact: false } : null;
+    }
+    return out;
   };
-  for (const h of [Infinity, ...QUALITY_LADDER]) {
-    const v = pickVideo(h);
-    const key = h === Infinity ? 'best' : String(h);
-    let vs = v ? sizeOf(v) || (v.tbr && duration ? (v.tbr * 1000 * duration) / 8 : 0) : 0;
-    sizes[key] = vs ? vs + (v.acodec && v.acodec !== 'none' ? 0 : audioSize) : null;
-  }
-  return sizes;
+  const audio = convertedAudioSizes(settings, duration, bestAudio && bestAudio.asr);
+  if (guess(m4a)) audio.m4a = { bytes: Math.round(guess(m4a)), exact: false };
+  if (guess(opus)) audio.opus = { bytes: Math.round(guess(opus)), exact: false };
+  return { mp4: table(m4a), other: table(opus), audio };
 }
 
-function normalizeInfo(info, sourceUrl) {
+const SIZE_PREFIX = 'STASHR_SIZE|';
+
+/**
+ * Exact sizes: asks yt-dlp which formats it would download for each choice (offline, from the
+ * saved lookup) and adds up their byte counts. Takes about a second.
+ */
+async function exactSizes(settings, file, info) {
+  const keys = ['best', ...info.qualities.map(String)];
+  const print = `${SIZE_PREFIX}%(filesize)s|%(filesize_approx)s|%(requested_formats.0.filesize)s|%(requested_formats.1.filesize)s`;
+  const ask = async (spec, sort) => {
+    const args = ['--load-info-json', file, '--no-warnings', ...baseArgs(), '-f', spec, '--print', print];
+    if (sort) args.push('-S', sort);
+    const { stdout } = await run(binaryPath(settings), args, { timeout: 45000 });
+    return stdout
+      .split(/\r?\n/)
+      .filter((l) => l.startsWith(SIZE_PREFIX))
+      .map((l) => {
+        const [size, approx, a, b] = l.slice(SIZE_PREFIX.length).split('|').map(num);
+        const bytes = size || approx;
+        return bytes ? { bytes, exact: !!size || (a != null && b != null) } : null;
+      });
+  };
+  const videoKeys = info.hasVideo ? keys : [];
+  const spec = videoKeys.map(videoSpec).join(',');
+  const [mp4, other, audio] = await Promise.all([
+    spec ? ask(spec, videoSort(settings, 'mp4')) : [],
+    spec ? ask(spec, videoSort(settings, 'webm')) : [],
+    ask([audioSpec('m4a'), audioSpec('opus')].join(',')),
+  ]);
+  const table = (list) => {
+    if (list.length !== videoKeys.length) throw new Error('size check incomplete');
+    return Object.fromEntries(videoKeys.map((k, i) => [k, list[i]]));
+  };
+  const coverless = { ...(audio[0] ? { m4a: audio[0] } : {}), ...(audio[1] ? { opus: audio[1] } : {}) };
+  return {
+    mp4: table(mp4),
+    other: table(other),
+    audio: { ...convertedAudioSizes(settings, info.duration, null), ...coverless },
+  };
+}
+
+function num(v) {
+  const n = Number(v);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+function normalizeInfo(info, sourceUrl, settings = {}) {
   if (info._type === 'playlist' || Array.isArray(info.entries)) {
     const entries = (info.entries || [])
       .filter(Boolean)
@@ -304,8 +456,8 @@ function normalizeInfo(info, sourceUrl) {
   }
 
   const formats = info.formats || [];
-  const heights = [...new Set(formats.filter((f) => f.vcodec && f.vcodec !== 'none' && f.height).map((f) => f.height))];
-  const maxHeight = heights.length ? Math.max(...heights) : info.height || 0;
+  const heights = [...new Set(formats.filter((f) => f.vcodec && f.vcodec !== 'none' && f.height).map(shortSide))];
+  const maxHeight = heights.length ? Math.max(...heights) : shortSide(info);
   const hasVideo = maxHeight > 0 || formats.some((f) => f.vcodec && f.vcodec !== 'none');
   return {
     type: 'video',
@@ -319,8 +471,8 @@ function normalizeInfo(info, sourceUrl) {
     isLive: !!info.is_live,
     hasVideo,
     maxHeight,
-    qualities: QUALITY_LADDER.filter((h) => h <= Math.max(maxHeight, 360)),
-    sizes: estimateSizes(formats, info.duration || 0),
+    qualities: QUALITY_LADDER,
+    sizes: estimateSizes(formats, info.duration || 0, settings),
   };
 }
 
@@ -363,12 +515,24 @@ async function getInfoOnce(settings, url, { cookies, alt }) {
   } catch {
     throw new Error('Couldn’t read information for this link.');
   }
-  return normalizeInfo(info, url);
+  const result = normalizeInfo(info, url, settings);
+  if (result.type !== 'video' || result.isLive) return result;
+  // Keep the lookup so the download can start from it, and get exact sizes from it.
+  const file = rememberInfo([result.url, url], stdout);
+  if (file) {
+    try {
+      result.sizes = await exactSizes(settings, file, result);
+    } catch {
+      /* keep the estimates */
+    }
+  }
+  return result;
 }
 
-const PROGRESS_PREFIX = 'FETCHLY|';
-const FILE_PREFIX = 'FETCHLY_FILE|';
-const META_PREFIX = 'FETCHLY_META|';
+const PROGRESS_PREFIX = 'STASHR|';
+const FILE_PREFIX = 'STASHR_FILE|';
+const META_PREFIX = 'STASHR_META|';
+const PLAN_PREFIX = 'STASHR_PLAN|';
 // Everything the library keeps for offline viewing, printed as one JSON line.
 const META_TEMPLATE = `${META_PREFIX}%(.{description,upload_date,view_count,like_count,comment_count,channel,uploader,channel_url,uploader_url,channel_follower_count,tags,categories,chapters,webpage_url,width,height,fps})j`;
 
@@ -418,8 +582,16 @@ async function getDetails(settings, url) {
  * yt-dlp arguments for a download. `strategy` loosens things step by step when an attempt fails:
  *  cookies: use browser cookies · alt: other site clients · simple: accept any working format
  */
+/** The file name pattern, with e.g. " (720p)" added when another version of the same video is already saved. */
+function outputTemplate(settings, job) {
+  const base = settings.filenameTemplate || '%(title)s [%(id)s].%(ext)s';
+  if (!job.nameTag) return base;
+  const tag = String(job.nameTag).replace(/[%\\/:*?"<>|]/g, '');
+  return base.replace(/\.%\(ext\)s$/, ` (${tag}).%(ext)s`);
+}
+
 function downloadArgs(job, settings, strategy = {}) {
-  const { cookies = true, alt = false, simple = false } = strategy;
+  const { cookies = true, alt = false, simple = false, infoFile = null } = strategy;
   const a = [
     '--newline',
     ...baseArgs(),
@@ -431,12 +603,14 @@ function downloadArgs(job, settings, strategy = {}) {
     '--no-mtime',
     '--trim-filenames', '180',
     '--progress-template',
-    `download:${PROGRESS_PREFIX}%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.speed)s|%(progress.eta)s|%(info.vcodec)s`,
+    `download:${PROGRESS_PREFIX}%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.speed)s|%(progress.eta)s|%(info.vcodec)s|%(info.format_id)s`,
+    // What will be downloaded and how big each part is, so progress covers the whole file.
+    '--print', 'before_dl:' + PLAN_PREFIX + '%(requested_formats.0.format_id)s=%(requested_formats.0.filesize,requested_formats.0.filesize_approx)s|%(requested_formats.1.format_id)s=%(requested_formats.1.filesize,requested_formats.1.filesize_approx)s|%(format_id)s=%(filesize,filesize_approx)s',
     '--print', `after_move:${FILE_PREFIX}%(filepath)s`,
     '--print', `after_move:${META_TEMPLATE}`,
     '-P', job.dir,
     '-P', `temp:${job.tempDir}`,
-    '-o', settings.filenameTemplate || '%(title)s [%(id)s].%(ext)s',
+    '-o', outputTemplate(settings, job),
     ...networkArgs(settings, { cookies }),
   ];
   if (alt) a.push('--extractor-args', ALT_CLIENTS);
@@ -446,25 +620,23 @@ function downloadArgs(job, settings, strategy = {}) {
   if (settings.rateLimit && settings.rateLimit.trim()) a.push('-r', settings.rateLimit.trim());
 
   if (job.mode === 'audio') {
-    a.push('-f', simple ? 'ba/b/bv*+ba' : 'ba/b', '-x', '--audio-format', job.audioFormat || 'mp3', '--audio-quality', String(settings.audioQuality ?? '0'));
-    if (settings.embedThumbnail && !simple && !['wav'].includes(job.audioFormat)) a.push('--embed-thumbnail');
+    a.push('-f', simple ? 'ba/b/bv*+ba' : audioSpec(job.audioFormat), '-x', '--audio-format', job.audioFormat || 'mp3', '--audio-quality', String(settings.audioQuality ?? '0'));
+    if (settings.embedThumbnail && !simple && !['wav'].includes(job.audioFormat)) a.push('--embed-thumbnail', '--convert-thumbnails', 'jpg'); // PNG covers add up to 1 MB per song
   } else {
     const container = job.container || 'mp4';
-    const sort = [];
-    if (job.quality && job.quality !== 'best') sort.push(`res:${job.quality}`);
-    if (container === 'mp4' && !simple) {
-      // Efficient keeps yt-dlp's codec order (AV1 > VP9 > H.264): same quality, far smaller files.
-      if (settings.videoCodec === 'compatible') sort.push('vcodec:h264');
-      sort.push('acodec:m4a');
+    if (simple) {
+      a.push('-f', 'bv*+ba/b/bv*/w');
+      a.push('-S', `res:${parseInt(job.quality, 10) || MAX_HEIGHT}`);
+    } else {
+      a.push('-f', videoSpec(job.quality), '-S', videoSort(settings, container));
     }
-    a.push('-f', simple ? 'bv*+ba/b/bv*/w' : 'bv*+ba/b');
-    if (sort.length) a.push('-S', sort.join(','));
     a.push('--merge-output-format', container);
     // MP4 stays plain (one video + one audio track) so every Windows player
     // plays it with sound: an embedded cover image becomes a second video
     // track and chapters become a text track, which some players mishandle.
+    // MKV covers would need ffprobe, which isn't bundled: asking for one fails the whole download.
     if (container === 'mkv') {
-      if (settings.embedThumbnail) a.push('--embed-thumbnail');
+      a.push('--no-embed-thumbnail');
       if (settings.embedChapters) a.push('--embed-chapters');
     } else {
       a.push('--no-embed-chapters', '--no-embed-thumbnail');
@@ -476,7 +648,9 @@ function downloadArgs(job, settings, strategy = {}) {
   if (settings.embedMetadata) a.push('--embed-metadata');
   if (settings.sponsorblock && !simple) a.push('--sponsorblock-remove', 'sponsor,selfpromo,interaction');
 
-  a.push('--', job.url);
+  // Start from the lookup the user just did when there is one: skips asking the site a second time.
+  if (infoFile) a.push('--load-info-json', infoFile);
+  else a.push('--', job.url);
   return a;
 }
 
@@ -499,5 +673,11 @@ module.exports = {
   engineEnv,
   usesCookies,
   PROGRESS_PREFIX,
+  PLAN_PREFIX,
+  cachedInfoFile,
+  videoSpec,
+  videoSort,
+  audioSpec,
+  estimateSizes,
   FILE_PREFIX,
 };

@@ -1,5 +1,54 @@
 # Changelog
 
+## 2.0.0
+
+The big one: playlists, a player that keeps going while you browse, far more ways to make Stashr yours, and an Android app.
+
+### New
+- **Playlists.** Make as many as you like, drag to reorder, play all or shuffle, export for other players (.m3u8).
+- **Playlists that fill themselves.** Give one a word, like "caseoh", and matching downloads go in by themselves,
+  however the channel spells its name. What you already have is added right away.
+- **Music collects itself.** Stashr recognises songs and music videos and puts them in a Music playlist. Don't want it? Delete the
+  playlist or turn it off in Settings.
+- **Music section.** All your songs in one place, with covers, search and playlists you put together by ticking songs. Songs play in a bar
+  along the bottom with previous, play, next, shuffle and repeat. Music videos show their cover there, and one button shows the video.
+- **Queue.** "Add to queue" on any song or video. Drag to reorder, remove, or clear it.
+- **Simple on top, more when you want it.** Settings show what most people need; the rest is behind "More options", and search finds all of it.
+- **Filter by site** in the library, once you have downloads from more than one.
+- **Simple quality choice:** Max graphics (up to 4K), Default (1080p) or Fast (720p), instead of a list of resolutions.
+- **Many links at once.** Paste a whole list of links and they load together, ready to go into a playlist. Every playlist has an "Add links" button too.
+- **Add to playlist while downloading.** Pick or create a playlist next to the quality. A whole web playlist can become one of yours.
+- **Mini player.** Go back while something plays and it continues in the corner.
+- **Up next.** See and jump around the play queue, with shuffle, repeat and "Play next". Playlists continue by themselves.
+- **Select several items** to add to a playlist, favorite, mark watched or delete together.
+- **Search everything with Ctrl+K:** videos, playlists, pages and settings. Press ? for all shortcuts.
+- **Seven looks**, corner styles, text styles, interface size, icons-only sidebar, start page, skip length, and switches for
+  the labels and rows on the library page. Settings now has sections and a search box.
+- **Update now** on Windows: downloads, checks and installs the new version, then reopens. One-line update commands for Windows and Mac.
+- **Android app** for Android 8 and newer: share a link to Stashr from any app, video or audio in the quality you pick, playlists that
+  fill themselves, background downloads that pick up where they stopped, a player with small window and background sound, and the same looks.
+  See [`android/`](android/README.md).
+
+### Faster and more exact
+- Downloads start sooner: the lookup you just did is reused instead of asking the site a second time.
+- The quality menu shows the real size of the file you will get ("~" marks estimates), and progress covers the whole file.
+- Audio files are up to 1 MB smaller, because covers are saved as JPG.
+
+### Fixed
+- **Many sites failed with "Cannot read properties of undefined"**: SoundCloud, X, Dailymotion, Twitch clips, Bandcamp, Instagram, TED and others work again.
+- Big libraries scroll smoothly: with 2,000 items the library page opens about four times faster.
+- **MKV downloads failed at the last step** when covers were turned on.
+- **Downloading a second quality of the same video gave you the first file again.** Each quality now gets its own file.
+- **Fewer "graphics driver" errors on Windows.** On first launch Stashr plays a tiny hidden test clip, and if the graphics
+  chip can't decode it, switches to a setup that can. You no longer have to do that by hand.
+- **Shorts, TikToks and other tall videos came out blurry.** "1080p" gave 608 × 1080; now it gives the full 1080 × 1920.
+- A dead link now says so (404) instead of blaming your internet connection.
+- Downloading a video again keeps its star, watched mark and place in playlists.
+
+### Changed
+- The last traces of the old name are gone: the project is now `chunkymusk/stashr` and Windows installs to `Programs\Stashr`.
+  Your library and settings carry over. Old links still work.
+
 ## 1.4.0
 
 A reliability and safety overhaul, based on a full code review. No change to how downloads look or work
